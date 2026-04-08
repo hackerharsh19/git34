@@ -1,1 +1,5 @@
-// Flows will be imported for their side effects in this file.
+import { config } from 'dotenv';
+config();
+
+import '@/ai/flows/ai-answer-formulation.ts';
+import '@/ai/flows/ai-contextual-data-retrieval.ts';
