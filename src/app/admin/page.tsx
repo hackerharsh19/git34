@@ -1,10 +1,11 @@
+
 'use client';
 
 import { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { uploadDataAction } from '@/app/actions';
-import { Upload, FileJson, FileText, CheckCircle, AlertCircle, LayoutDashboard, LogOut, Database, Info } from 'lucide-react';
+import { Upload, FileJson, FileText, CheckCircle, AlertCircle, LayoutDashboard, LogOut, Database, Info, FileSpreadsheet } from 'lucide-react';
 import Link from 'next/link';
 
 export default function AdminDashboard() {
@@ -20,9 +21,19 @@ export default function AdminDashboard() {
 
     try {
       const reader = new FileReader();
+      const isXlsx = file.name.endsWith('.xlsx');
+      
       reader.onload = async (e) => {
-        const content = e.target?.result as string;
-        const fileType = file.name.endsWith('.json') ? 'json' : 'csv';
+        let content = e.target?.result as string;
+        let fileType: 'json' | 'csv' | 'xlsx';
+
+        if (isXlsx) {
+          fileType = 'xlsx';
+          // Convert data URL to base64 string
+          content = content.split(',')[1];
+        } else {
+          fileType = file.name.endsWith('.json') ? 'json' : 'csv';
+        }
         
         const result = await uploadDataAction(content, fileType);
         
@@ -39,7 +50,12 @@ export default function AdminDashboard() {
         }
         setIsUploading(false);
       };
-      reader.readAsText(file);
+
+      if (isXlsx) {
+        reader.readAsDataURL(file); // Binary data as Base64 Data URL
+      } else {
+        reader.readAsText(file); // Textual data
+      }
     } catch (error) {
       setStatus({ type: 'error', message: 'An error occurred during upload.' });
       setIsUploading(false);
@@ -98,14 +114,14 @@ export default function AdminDashboard() {
                 Ingest New Sources
               </CardTitle>
               <CardDescription className="text-base">
-                Drag and drop your JSON or CSV files to update the knowledge base.
+                Drag and drop your JSON, CSV, or XLSX files to update the knowledge base.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6 pt-2">
               <div className="relative border-2 border-dashed border-slate-200 rounded-2xl p-16 flex flex-col items-center justify-center bg-slate-50/50 transition-all hover:bg-white hover:border-primary/50 group-hover:shadow-inner cursor-pointer">
                 <input
                   type="file"
-                  accept=".json,.csv"
+                  accept=".json,.csv,.xlsx"
                   onChange={handleFileUpload}
                   className="absolute inset-0 opacity-0 cursor-pointer z-10"
                   disabled={isUploading}
@@ -115,7 +131,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="text-center mt-8 space-y-2">
                   <p className="text-xl font-bold text-slate-900">{isUploading ? 'Processing dataset...' : 'Select File'}</p>
-                  <p className="text-sm text-slate-500">Drop employee.csv or project-data.json here</p>
+                  <p className="text-sm text-slate-500">Drop employee.csv, data.json, or records.xlsx here</p>
                 </div>
               </div>
 
@@ -150,7 +166,7 @@ export default function AdminDashboard() {
               <CardContent className="space-y-4">
                 <div className="flex gap-3">
                   <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center shrink-0 text-xs font-bold">1</div>
-                  <p className="text-sm text-slate-300">Prepare data in <b>JSON Array</b> or <b>CSV</b> format.</p>
+                  <p className="text-sm text-slate-300">Prepare data in <b>JSON</b>, <b>CSV</b>, or <b>Excel (XLSX)</b> format.</p>
                 </div>
                 <div className="flex gap-3">
                   <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center shrink-0 text-xs font-bold">2</div>
@@ -163,14 +179,23 @@ export default function AdminDashboard() {
               </CardContent>
             </Card>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-white border shadow-sm flex flex-col items-center text-center gap-2">
-                <FileJson className="h-8 w-8 text-indigo-500" />
-                <span className="text-xs font-bold text-slate-700">JSON Format</span>
+            <div className="grid grid-cols-1 gap-4">
+              <div className="p-4 rounded-2xl bg-white border shadow-sm flex items-center gap-4 transition-all hover:shadow-md">
+                <FileSpreadsheet className="h-8 w-8 text-green-600" />
+                <div>
+                  <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block">New Support</span>
+                  <span className="text-sm font-bold text-slate-700">Excel Spreadsheets</span>
+                </div>
               </div>
-              <div className="p-4 rounded-2xl bg-white border shadow-sm flex flex-col items-center text-center gap-2">
-                <FileText className="h-8 w-8 text-blue-500" />
-                <span className="text-xs font-bold text-slate-700">CSV Standard</span>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-4 rounded-2xl bg-white border shadow-sm flex flex-col items-center text-center gap-2">
+                  <FileJson className="h-8 w-8 text-indigo-500" />
+                  <span className="text-xs font-bold text-slate-700">JSON</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white border shadow-sm flex flex-col items-center text-center gap-2">
+                  <FileText className="h-8 w-8 text-blue-500" />
+                  <span className="text-xs font-bold text-slate-700">CSV</span>
+                </div>
               </div>
             </div>
           </div>

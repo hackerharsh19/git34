@@ -1,9 +1,11 @@
+
 'use server';
 
 import { redirect } from 'next/navigation';
 import { getOrgData, setOrgData } from '@/lib/store';
 import { aiContextualDataRetrieval } from '@/ai/flows/ai-contextual-data-retrieval';
 import { generateAiAnswer } from '@/ai/flows/ai-answer-formulation';
+import * as XLSX from 'xlsx';
 
 export async function loginAction(formData: FormData) {
   const email = formData.get('email') as string;
@@ -18,14 +20,13 @@ export async function loginAction(formData: FormData) {
   }
 }
 
-export async function uploadDataAction(data: string, type: 'json' | 'csv') {
+export async function uploadDataAction(data: string, type: 'json' | 'csv' | 'xlsx') {
   try {
     let parsedData: any[] = [];
 
     if (type === 'json') {
       parsedData = JSON.parse(data);
     } else if (type === 'csv') {
-      // Simple CSV parser for demo purposes
       const lines = data.split('\n');
       const headers = lines[0].split(',').map(h => h.trim());
       parsedData = lines.slice(1).filter(line => line.trim() !== '').map(line => {
@@ -36,6 +37,13 @@ export async function uploadDataAction(data: string, type: 'json' | 'csv') {
         });
         return obj;
       });
+    } else if (type === 'xlsx') {
+      // Data arrives as base64 string for XLSX
+      const buffer = Buffer.from(data, 'base64');
+      const workbook = XLSX.read(buffer, { type: 'buffer' });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      parsedData = XLSX.utils.sheet_to_json(worksheet);
     }
 
     if (!Array.isArray(parsedData)) {
@@ -59,7 +67,6 @@ export async function askQuestionAction(query: string) {
       };
     }
 
-    // 1. Retrieve contextual data
     const retrievalResult = await aiContextualDataRetrieval({
       query,
       organizationalData: JSON.stringify(organizationalData)
@@ -72,7 +79,6 @@ export async function askQuestionAction(query: string) {
       };
     }
 
-    // 2. Formulate answer
     const answerResult = await generateAiAnswer({
       userQuery: query,
       extractedData: JSON.stringify(retrievalResult.relevantData)
