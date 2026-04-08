@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { askQuestionAction } from '@/app/actions';
-import { Send, Bot, User, LogOut, MessageCircle, Sparkles, Loader2 } from 'lucide-react';
+import { Send, Bot, User, LogOut, Sparkles, Loader2, Command, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
@@ -22,7 +22,7 @@ export default function ChatInterface() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: 'Hello! I am your Organizational Intelligence assistant. Ask me anything about the uploaded company data.',
+      content: 'Welcome back. I have indexed your organizational data and am ready to assist. What information can I provide today?',
       timestamp: new Date(),
     },
   ]);
@@ -56,7 +56,7 @@ export default function ChatInterface() {
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: result.success ? result.answer : `Sorry, I encountered an error: ${result.message}`,
+        content: result.success ? result.answer : `I encountered a processing error: ${result.message}`,
         timestamp: new Date(),
       };
 
@@ -67,7 +67,7 @@ export default function ChatInterface() {
         {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
-          content: 'Sorry, I am having trouble connecting to the intelligence server right now.',
+          content: 'I am experiencing connectivity issues with the intelligence core.',
           timestamp: new Date(),
         },
       ]);
@@ -77,50 +77,64 @@ export default function ChatInterface() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-background">
-      {/* Header */}
-      <header className="bg-white border-b h-16 shrink-0 flex items-center justify-between px-6 shadow-sm z-10">
-        <div className="flex items-center gap-3">
-          <div className="bg-primary p-2 rounded-lg">
+    <div className="flex flex-col h-screen bg-slate-50 relative">
+      {/* Dynamic Background */}
+      <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] -z-10" />
+      <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accent/5 rounded-full blur-[120px] -z-10" />
+
+      {/* Modern Header */}
+      <header className="glass h-16 shrink-0 flex items-center justify-between px-8 z-50 sticky top-0">
+        <div className="flex items-center gap-4">
+          <div className="bg-primary shadow-lg shadow-primary/20 p-2 rounded-xl">
             <Sparkles className="text-white h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-headline font-bold text-lg text-primary leading-tight">OrgIntelligence</h1>
-            <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">AI Powered Assistant</p>
+            <h1 className="font-headline font-bold text-xl text-slate-900 tracking-tight leading-none">
+              Org<span className="text-primary">Intelligence</span>
+            </h1>
+            <div className="flex items-center gap-1.5 mt-1">
+              <div className="h-1.5 w-1.5 bg-green-500 rounded-full animate-pulse" />
+              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Core Active</span>
+            </div>
           </div>
         </div>
-        <Link href="/login">
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-primary">
-            <LogOut className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/admin">
+            <Button variant="ghost" size="sm" className="font-semibold text-slate-600">Admin</Button>
+          </Link>
+          <Link href="/login">
+            <Button variant="outline" size="sm" className="rounded-full px-4 border-slate-200">
+              <LogOut className="mr-2 h-4 w-4" />
+              Logout
+            </Button>
+          </Link>
+        </div>
       </header>
 
-      {/* Chat Window */}
-      <main className="flex-1 overflow-hidden relative max-w-5xl w-full mx-auto p-4 flex flex-col gap-4">
-        <ScrollArea className="flex-1 pr-4" viewportRef={scrollRef}>
-          <div className="flex flex-col gap-6 py-4">
+      {/* Chat Conversation */}
+      <main className="flex-1 max-w-4xl w-full mx-auto flex flex-col min-h-0 pt-4 px-4 pb-2">
+        <ScrollArea className="flex-1" viewportRef={scrollRef}>
+          <div className="flex flex-col gap-8 py-8 px-2">
             {messages.map((message) => (
               <div
                 key={message.id}
-                className={`flex gap-3 ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
+                className={`flex gap-4 group animate-in slide-in-from-bottom-2 duration-500 ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
               >
-                <Avatar className={`mt-1 border shadow-sm ${message.role === 'user' ? 'bg-secondary' : 'bg-primary'}`}>
-                  <AvatarFallback className="text-white">
+                <Avatar className={`h-10 w-10 shrink-0 border-2 shadow-sm ${message.role === 'user' ? 'border-slate-200 bg-white' : 'border-primary/20 bg-primary'}`}>
+                  <AvatarFallback className={message.role === 'user' ? 'text-slate-600' : 'text-white'}>
                     {message.role === 'user' ? <User className="h-5 w-5" /> : <Bot className="h-5 w-5" />}
                   </AvatarFallback>
                 </Avatar>
                 
-                <div className={`flex flex-col max-w-[80%] ${message.role === 'user' ? 'items-end' : 'items-start'}`}>
-                  <div className={`px-4 py-3 rounded-2xl shadow-sm text-sm leading-relaxed ${
+                <div className={`flex flex-col max-w-[85%] ${message.role === 'user' ? 'items-end' : 'items-start'}`}>
+                  <div className={`px-5 py-4 rounded-3xl text-sm leading-relaxed shadow-sm transition-all ${
                     message.role === 'user' 
-                      ? 'bg-primary text-white rounded-tr-none' 
-                      : 'bg-white border text-foreground rounded-tl-none'
+                      ? 'bg-slate-900 text-white rounded-tr-none hover:shadow-md' 
+                      : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none hover:shadow-md'
                   }`}>
                     {message.content}
                   </div>
-                  <span className="text-[10px] text-muted-foreground mt-1 px-1">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase mt-2 px-1 tracking-tighter">
                     {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
@@ -128,16 +142,20 @@ export default function ChatInterface() {
             ))}
             
             {isTyping && (
-              <div className="flex gap-3">
-                <Avatar className="mt-1 border shadow-sm bg-primary">
+              <div className="flex gap-4 animate-in fade-in duration-300">
+                <Avatar className="h-10 w-10 shrink-0 border-2 border-primary/20 bg-primary shadow-sm">
                   <AvatarFallback className="text-white">
                     <Bot className="h-5 w-5" />
                   </AvatarFallback>
                 </Avatar>
-                <div className="bg-white border px-4 py-3 rounded-2xl rounded-tl-none shadow-sm">
-                  <div className="flex gap-1 items-center">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                    <span className="text-sm text-muted-foreground font-medium italic">Thinking...</span>
+                <div className="bg-white border border-slate-200 px-6 py-4 rounded-3xl rounded-tl-none shadow-sm">
+                  <div className="flex gap-2 items-center">
+                    <div className="flex gap-1">
+                      <div className="h-1.5 w-1.5 bg-primary rounded-full animate-bounce [animation-delay:-0.3s]" />
+                      <div className="h-1.5 w-1.5 bg-primary rounded-full animate-bounce [animation-delay:-0.15s]" />
+                      <div className="h-1.5 w-1.5 bg-primary rounded-full animate-bounce" />
+                    </div>
+                    <span className="text-xs text-primary font-bold uppercase tracking-widest ml-2">Analysing Data</span>
                   </div>
                 </div>
               </div>
@@ -145,15 +163,17 @@ export default function ChatInterface() {
           </div>
         </ScrollArea>
 
-        {/* Input Area */}
-        <div className="pb-4 shrink-0">
-          <div className="relative group">
-            <Card className="shadow-xl rounded-2xl border-2 transition-all focus-within:border-primary/50 overflow-hidden">
-              <div className="flex items-center px-4 py-2 bg-white">
-                <MessageCircle className="h-5 w-5 text-muted-foreground mr-2 group-focus-within:text-primary transition-colors" />
+        {/* Floating Input Dock */}
+        <div className="shrink-0 pb-8 pt-2">
+          <div className="max-w-3xl mx-auto">
+            <Card className="shadow-2xl rounded-[2rem] border border-slate-200/50 bg-white/80 backdrop-blur-xl p-2 transition-all focus-within:ring-4 focus-within:ring-primary/10">
+              <div className="flex items-center gap-2">
+                <div className="hidden sm:flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 text-slate-400 group-focus-within:text-primary transition-colors">
+                  <Command className="h-5 w-5" />
+                </div>
                 <Input
-                  className="flex-1 border-none focus-visible:ring-0 text-base py-6 bg-transparent placeholder:text-muted-foreground/60"
-                  placeholder="Ask a question about the organizational data..."
+                  className="flex-1 border-none focus-visible:ring-0 text-base py-6 bg-transparent placeholder:text-slate-400"
+                  placeholder="Ask a question about the organization..."
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
@@ -162,16 +182,23 @@ export default function ChatInterface() {
                   onClick={handleSend} 
                   disabled={!input.trim() || isTyping}
                   size="icon"
-                  className="h-10 w-10 rounded-xl transition-all active:scale-90"
+                  className="h-12 w-12 rounded-[1.5rem] shadow-lg shadow-primary/20 transition-all hover:scale-105 active:scale-95 disabled:grayscale"
                 >
                   <Send className="h-5 w-5" />
                 </Button>
               </div>
             </Card>
+            <div className="flex justify-center gap-6 mt-4">
+              <div className="flex items-center gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <Zap className="h-3 w-3 text-primary" />
+                Semantic Search
+              </div>
+              <div className="flex items-center gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <Sparkles className="h-3 w-3 text-primary" />
+                GenAI Synthesis
+              </div>
+            </div>
           </div>
-          <p className="text-[10px] text-center mt-3 text-muted-foreground font-medium uppercase tracking-tighter">
-            Note: All responses are generated based on provided company records.
-          </p>
         </div>
       </main>
     </div>
