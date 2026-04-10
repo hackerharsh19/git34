@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "UserProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "UserProfile",
+      "type": "object",
+      "description": "Represents a user of the Organizational Intelligence application, storing their access credentials and role. Passwords and other sensitive authentication data are handled by an external system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the UserProfile entity."
+        },
+        "email": {
+          "type": "string",
+          "description": "The user's email address, primarily used for identification and login.",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "description": "The role of the user within the application, determining access levels (e.g., 'admin' for data upload, 'user' for chat interaction)."
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "role"
+      ]
+    },
+    "UploadedDataRecord": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "UploadedDataRecord",
+      "type": "object",
+      "description": "Represents a single, parsed record of organizational data uploaded by an administrator, intended for querying by the AI. Each record originates from a row in a CSV or an object in a JSON file.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the UploadedDataRecord entity."
+        },
+        "contentJson": {
+          "type": "string",
+          "description": "The actual structured data for this record (e.g., employee details), stored as a JSON string. This allows for flexible schemas for uploaded content and must be parsed into an object for use by the application."
+        },
+        "uploadedAt": {
+          "type": "string",
+          "description": "The timestamp indicating when this data record was processed and uploaded.",
+          "format": "date-time"
+        },
+        "uploadedById": {
+          "type": "string",
+          "description": "Reference to the UserProfile of the administrator who uploaded this data record. (Relationship: UserProfile 1:N UploadedDataRecord)"
+        }
+      },
+      "required": [
+        "id",
+        "contentJson",
+        "uploadedAt",
+        "uploadedById"
+      ]
+    },
+    "ChatSession": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChatSession",
+      "type": "object",
+      "description": "Represents a distinct conversation session between a user and the AI assistant, grouping all related messages for a continuous interaction.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChatSession entity."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to the UserProfile who initiated and owns this chat session. (Relationship: UserProfile 1:N ChatSession)"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "The timestamp indicating when the chat session was first created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "The timestamp indicating the last time the chat session was updated, typically when a new message was added."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChatMessage",
+      "type": "object",
+      "description": "Represents an individual message within a ChatSession, sent by either the user or the AI assistant.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChatMessage entity."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Reference to the ChatSession this message belongs to. (Relationship: ChatSession 1:N ChatMessage)"
+        },
+        "sender": {
+          "type": "string",
+          "description": "Indicates the sender of the message, which can be 'user' for user inputs or 'ai' for AI-generated responses."
+        },
+        "content": {
+          "type": "string",
+          "description": "The actual text content of the message."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "The timestamp indicating when the message was created.",
+          "format": "date-time"
+        },
+        "referencedRecordIds": {
+          "type": "array",
+          "description": "An optional array of IDs referencing UploadedDataRecord entities that were used as context to generate this AI response, providing traceability. (Relationship: ChatMessage N:N UploadedDataRecord)",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "sender",
+        "content",
+        "timestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/userProfiles/{userId}",
+        "definition": {
+          "entityName": "UserProfile",
+          "schema": {
+            "$ref": "#/backend/entities/UserProfile"
+          },
+          "description": "Stores individual user profiles and their roles. Access is strictly private to the user matching the {userId}. This document would contain the user's 'role' for DBAC (Database-Backed Access Control) security checks, making it authorization-independent for itself.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user, matching Firebase Authentication's UID."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/uploadedDataRecords/{recordId}",
+        "definition": {
+          "entityName": "UploadedDataRecord",
+          "schema": {
+            "$ref": "#/backend/entities/UploadedDataRecord"
+          },
+          "description": "Contains parsed organizational data records uploaded by an administrator. This collection is globally readable (primarily by backend services/AI) but writable only by users with an 'admin' role, verified against their UserProfile. Includes 'uploadedById' for traceability.",
+          "params": [
+            {
+              "name": "recordId",
+              "description": "The unique identifier for an uploaded data record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/chatSessions/{sessionId}",
+        "definition": {
+          "entityName": "ChatSession",
+          "schema": {
+            "$ref": "#/backend/entities/ChatSession"
+          },
+          "description": "Stores individual chat sessions owned by a specific user. The 'userId' in the path ensures path-based ownership, making access authorization-independent (no parent document 'get()' needed). Includes denormalized 'userId' for direct ownership validation.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user who owns this chat session."
+            },
+            {
+              "name": "sessionId",
+              "description": "The unique identifier for a specific chat session."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/chatSessions/{sessionId}/messages/{messageId}",
+        "definition": {
+          "entityName": "ChatMessage",
+          "schema": {
+            "$ref": "#/backend/entities/ChatMessage"
+          },
+          "description": "Stores individual messages within a specific chat session. Nested under '/users/{userId}/chatSessions/{sessionId}' to inherit path-based ownership, ensuring only the owner of the parent session can access their messages. Inherits 'userId' from the parent path for authorization independence.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user who owns the parent chat session."
+            },
+            {
+              "name": "sessionId",
+              "description": "The unique identifier for the parent chat session."
+            },
+            {
+              "name": "messageId",
+              "description": "The unique identifier for a specific chat message."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The provided application requirements explicitly state 'Data Storage: In-memory JSON (no database required)'. Therefore, for the 'Organizational Intelligence' application as described, a Firestore database is not utilized, and all data (user profiles, uploaded organizational data, chat sessions, and messages) is intended to be held in memory by the Node.js backend. However, if the application were to evolve to require persistent, scalable, and secure data storage, a Firestore structure adhering to the core design principles would be as follows: 1. Authorization Independence & Denormalization: The primary goal of eliminating get() calls in security rules is achieved by structuring data hierarchically for user-owned content and by ensuring all necessary authorization context is present in the document itself or its direct parent path. For instance, 'userId' is part of the path for ChatSession and ChatMessage to ensure ownership can be validated without cross-document reads. 2. Structural Segregation (Homogeneous Security Posture): /userProfiles/{userId}: Stores individual user profiles and their roles. Access is strictly private, owned by the 'userId' matching 'request.auth.uid'. This collection has a uniform security posture (private user data). /uploadedDataRecords/{recordId}: This collection stores the organizational data. It's intended for read access by the AI (and indirectly users via AI) and write access by 'admin' roles only. Its security posture is uniform: admin-write, global-read (for AI). /users/{userId}/chatSessions/{sessionId}: Each user's chat sessions are segregated under their specific user path, ensuring only the session owner can access them. Uniformly private to the user. /users/{userId}/chatSessions/{sessionId}/messages/{messageId}: Messages are nested within their respective sessions, maintaining the private, user-owned security posture. 3. Access Modeling & DBAC: Private Data: User profiles, chat sessions, and chat messages follow the Path-Based ownership model. For example, 'match /userProfiles/{userId}' allows rules to simply check 'allow read, update: if request.auth.uid == userId;'. Similarly for 'chatSessions' and 'messages' where 'userId' is part of the path. Global Roles (DBAC): User roles ('admin', 'user') are stored directly in the '/userProfiles/{userId}' document. Security rules would check 'get(/userProfiles/$(request.auth.uid)).data.role == 'admin'' for admin-specific actions (like uploading data). This adheres to DBAC by storing roles in the database and checking them via a direct, non-hierarchical 'get()' on the authenticated user's own profile, which is efficient and clear. QAPs (Query/List Operations): Users can easily query their own '/users/{userId}/chatSessions' and '/users/{userId}/chatSessions/{sessionId}/messages' because the 'userId' in the path acts as a filter, aligning with queryable access patterns. '/uploadedDataRecords' is designed for global read access (for AI processing). An admin user checking their 'role' from their 'userProfile' can perform 'write' operations. List operations are secure because the collection itself defines its homogeneous security posture. This structure prioritizes simple and robust security rules, clear intent, and efficient query patterns by leveraging path-based ownership and segregating data based on its access requirements."
+  }
+}
