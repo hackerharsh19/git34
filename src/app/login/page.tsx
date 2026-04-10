@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { ShieldCheck, LogIn, Sparkles, AlertCircle } from 'lucide-react';
+import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, UserCheck } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
@@ -14,18 +14,24 @@ import { doc, setDoc, getDoc } from 'firebase/firestore';
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState({ email: '', password: '' });
   const router = useRouter();
   const auth = useAuth();
   const db = useFirestore();
+
+  const handleDemoFill = (role: 'admin' | 'user') => {
+    const email = role === 'admin' ? 'admin@gmail.com' : 'user@gmail.com';
+    setCredentials({ email, password: 'password123' });
+    setError(null);
+  };
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    const formData = new FormData(e.currentTarget);
-    const email = formData.get('email') as string;
-    const password = formData.get('password') as string;
+    const email = credentials.email;
+    const password = credentials.password;
 
     if (password.length < 6) {
       setError('Password must be at least 6 characters.');
@@ -34,23 +40,16 @@ export default function LoginPage() {
     }
 
     try {
-      // 1. Authenticate with Firebase
       let userCredential;
       try {
-        // Attempt sign-in first
         userCredential = await signInWithEmailAndPassword(auth, email, password);
       } catch (authError: any) {
-        // Modern Firebase uses 'auth/invalid-credential' for both wrong user and wrong password
-        // to prevent email enumeration.
         if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential') {
           try {
-            // For prototype convenience: Try to auto-create if sign-in fails
             userCredential = await createUserWithEmailAndPassword(auth, email, password);
           } catch (createError: any) {
             if (createError.code === 'auth/email-already-in-use') {
-              // If creation fails because email exists, it means the original signIn failed
-              // due to a wrong password for that existing user.
-              throw new Error('Invalid credentials. Please check your password.');
+              throw new Error('Authentication failed: The password you entered is incorrect for this registered account.');
             }
             throw createError;
           }
@@ -62,7 +61,6 @@ export default function LoginPage() {
       const user = userCredential.user;
       const role = email === 'admin@gmail.com' ? 'admin' : 'user';
 
-      // 2. Ensure UserProfile exists in Firestore for DBAC rules
       const profileRef = doc(db, 'userProfiles', user.uid);
       const profileSnap = await getDoc(profileRef);
 
@@ -74,7 +72,6 @@ export default function LoginPage() {
         });
       }
 
-      // 3. Redirect based on role
       if (role === 'admin') {
         router.push('/admin');
       } else {
@@ -84,12 +81,10 @@ export default function LoginPage() {
       console.error('Login Error:', err);
       let message = 'Authentication failed. Please try again.';
       
-      if (err.message.includes('Invalid credentials')) {
-        message = 'Invalid password for this account.';
+      if (err.message.includes('incorrect for this registered account')) {
+        message = 'Invalid password for this existing account. Try another email or the correct password.';
       } else if (err.code === 'auth/invalid-email') {
         message = 'Please enter a valid email address.';
-      } else if (err.code === 'auth/network-request-failed') {
-        message = 'Network error. Please check your connection.';
       } else {
         message = err.message || message;
       }
@@ -106,7 +101,7 @@ export default function LoginPage() {
       
       <Card className="w-full max-w-md glass border-none relative z-10 overflow-hidden shadow-2xl">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary via-accent to-primary" />
-        <CardHeader className="text-center pt-10">
+        <CardHeader className="text-center pt-10 pb-4">
           <div className="flex justify-center mb-6">
             <div className="bg-primary p-4 rounded-2xl shadow-lg shadow-primary/20 transform -rotate-6">
               <ShieldCheck className="h-8 w-8 text-white" />
@@ -115,10 +110,32 @@ export default function LoginPage() {
           <CardTitle className="text-3xl font-headline font-bold tracking-tight mb-2">
             Org<span className="text-primary">Intelligence</span>
           </CardTitle>
-          <CardDescription className="text-base text-slate-500">Intelligence for the modern organization</CardDescription>
+          <CardDescription className="text-base text-slate-500">Secure entry for Organizational AI</CardDescription>
         </CardHeader>
-        <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-6 px-8">
+
+        <CardContent className="space-y-6 px-8">
+          <div className="grid grid-cols-2 gap-3 pb-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="rounded-xl border-slate-200 bg-white/50 hover:bg-primary/5 hover:border-primary/50 text-xs font-bold transition-all h-auto py-3 px-2 flex flex-col gap-1"
+              onClick={() => handleDemoFill('admin')}
+            >
+              <ShieldCheck className="h-4 w-4 text-primary" />
+              Demo Admin
+            </Button>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="rounded-xl border-slate-200 bg-white/50 hover:bg-primary/5 hover:border-primary/50 text-xs font-bold transition-all h-auto py-3 px-2 flex flex-col gap-1"
+              onClick={() => handleDemoFill('user')}
+            >
+              <UserCheck className="h-4 w-4 text-primary" />
+              Demo User
+            </Button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email" className="text-sm font-semibold ml-1 text-slate-700">Email Address</Label>
               <Input 
@@ -127,57 +144,66 @@ export default function LoginPage() {
                 type="email" 
                 placeholder="admin@gmail.com" 
                 required 
+                value={credentials.email}
+                onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
                 className="h-12 bg-white/50 border-slate-200 focus:ring-primary/20 focus:border-primary rounded-xl"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password" intermediate-label="Password field" className="text-sm font-semibold ml-1 text-slate-700">Password</Label>
-              <Input 
-                id="password" 
-                name="password" 
-                type="password" 
-                placeholder="••••••••" 
-                required 
-                className="h-12 bg-white/50 border-slate-200 focus:ring-primary/20 focus:border-primary rounded-xl"
-              />
+              <Label htmlFor="password" className="text-sm font-semibold ml-1 text-slate-700">Password</Label>
+              <div className="relative">
+                <Input 
+                  id="password" 
+                  name="password" 
+                  type="password" 
+                  placeholder="••••••••" 
+                  required 
+                  value={credentials.password}
+                  onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
+                  className="h-12 bg-white/50 border-slate-200 focus:ring-primary/20 focus:border-primary rounded-xl pl-10"
+                />
+                <Key className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              </div>
             </div>
+
             {error && (
               <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm font-medium flex items-center gap-3 animate-in fade-in zoom-in duration-300">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <p>{error}</p>
               </div>
             )}
-          </CardContent>
-          <CardFooter className="flex flex-col gap-4 px-8 pb-10">
+
             <Button 
               type="submit" 
-              className="w-full h-12 text-lg font-semibold shadow-lg shadow-primary/25 transition-all hover:scale-[1.01] active:scale-[0.98] rounded-xl" 
+              className="w-full h-12 text-lg font-semibold shadow-lg shadow-primary/25 transition-all hover:scale-[1.01] active:scale-[0.98] rounded-xl mt-4" 
               disabled={loading}
             >
               {loading ? (
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 animate-spin" />
-                  <span>Signing In...</span>
+                  <span>Authorizing...</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <LogIn className="h-5 w-5" />
-                  <span>Sign In</span>
+                  <span>Access Platform</span>
                 </div>
               )}
             </Button>
-            <div className="text-center">
-              <div className="p-3 rounded-xl bg-slate-100/50 border border-slate-200">
-                <p className="text-[11px] text-slate-500 leading-relaxed uppercase tracking-wider font-bold mb-1">
-                  Prototype Demo Credentials
-                </p>
-                <p className="text-xs text-slate-600">
-                  <span className="font-bold text-primary">admin@gmail.com</span> / <span className="font-bold text-primary">password123</span>
-                </p>
-              </div>
-            </div>
-          </CardFooter>
-        </form>
+          </form>
+        </CardContent>
+
+        <CardFooter className="flex flex-col gap-4 px-8 pb-10">
+          <div className="w-full border-t border-slate-100 my-2" />
+          <div className="text-center">
+            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">
+              Identity Management
+            </p>
+            <p className="text-[11px] text-slate-500 italic">
+              New accounts are automatically provisioned upon initial entry for prototype users.
+            </p>
+          </div>
+        </CardFooter>
       </Card>
     </main>
   );
