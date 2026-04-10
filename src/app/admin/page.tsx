@@ -5,7 +5,6 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { uploadDataAction } from '@/app/actions';
 import { 
   Upload, 
   LayoutDashboard, 
@@ -22,9 +21,10 @@ import {
   RefreshCw
 } from 'lucide-react';
 import Link from 'next/link';
-import { useCollection, useMemoFirebase, useFirestore } from '@/firebase';
-import { collection, query, orderBy, limit } from 'firebase/firestore';
+import { useCollection, useMemoFirebase, useFirestore, useUser, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { collection, query, orderBy, limit, writeBatch, getDocs, doc } from 'firebase/firestore';
 import { Input } from '@/components/ui/input';
+import * as XLSX from 'xlsx';
 
 export default function AdminDashboard() {
   const [isUploading, setIsUploading] = useState(false);
@@ -32,12 +32,13 @@ export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
   
   const firestore = useFirestore();
+  const { user } = useUser();
   
-  // Real-time subscription to the latest records
-  const recordsQuery = useMemoFirebase(() => 
-    query(collection(firestore, 'uploadedDataRecords'), orderBy('uploadedAt', 'desc'), limit(50)),
-    [firestore]
-  );
+  // Real-time subscription to the latest records, waiting for user auth
+  const recordsQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return query(collection(firestore, 'uploadedDataRecords'), orderBy('uploadedAt', 'desc'), limit(50));
+  }, [firestore, user]);
   
   const { data: records, isLoading: recordsLoading } = useCollection(recordsQuery);
 
@@ -51,7 +52,7 @@ export default function AdminDashboard() {
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || !user) return;
 
     setIsUploading(true);
     setStatus(null);
@@ -61,39 +62,65 @@ export default function AdminDashboard() {
       const isXlsx = file.name.endsWith('.xlsx');
       
       reader.onload = async (e) => {
-        let content = e.target?.result as string;
-        let fileType: 'json' | 'csv' | 'xlsx';
+        try {
+          let content = e.target?.result;
+          let parsedData: any[] = [];
 
-        if (isXlsx) {
-          fileType = 'xlsx';
-          content = content.split(',')[1];
-        } else {
-          fileType = file.name.endsWith('.json') ? 'json' : 'csv';
-        }
-        
-        const result = await uploadDataAction(content, fileType);
-        
-        if (result.success) {
-          setStatus({ 
-            type: 'success', 
-            message: `Successfully indexed ${result.count} records.` 
+          if (isXlsx) {
+            const buffer = e.target?.result as ArrayBuffer;
+            const workbook = XLSX.read(buffer, { type: 'array' });
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+            parsedData = XLSX.utils.sheet_to_json(worksheet);
+          } else {
+            const textContent = content as string;
+            if (file.name.endsWith('.json')) {
+              parsedData = JSON.parse(textContent);
+            } else {
+              const lines = textContent.split('\n');
+              const headers = lines[0].split(',').map(h => h.trim());
+              parsedData = lines.slice(1).filter(l => l.trim() !== '').map(line => {
+                const values = line.split(',');
+                const obj: any = {};
+                headers.forEach((h, i) => { obj[h] = values[i]?.trim(); });
+                return obj;
+              });
+            }
+          }
+
+          if (!Array.isArray(parsedData)) throw new Error('Invalid format: Data must be an array');
+
+          // Write to Firestore directly from client for correct Auth context
+          const recordsCol = collection(firestore, 'uploadedDataRecords');
+          const existingDocs = await getDocs(recordsCol);
+          
+          const batch = writeBatch(firestore);
+          existingDocs.forEach(d => batch.delete(d.ref));
+          
+          parsedData.forEach(item => {
+            const newRef = doc(recordsCol);
+            batch.set(newRef, {
+              id: newRef.id,
+              contentJson: JSON.stringify(item),
+              uploadedAt: new Date().toISOString(),
+              uploadedById: user.uid
+            });
           });
-        } else {
-          setStatus({ 
-            type: 'error', 
-            message: result.message || 'Failed to process file.' 
-          });
+
+          await batch.commit();
+          setStatus({ type: 'success', message: `Indexed ${parsedData.length} records.` });
+        } catch (err: any) {
+          console.error(err);
+          setStatus({ type: 'error', message: err.message || 'Processing failed' });
+        } finally {
+          setIsUploading(false);
         }
-        setIsUploading(false);
       };
 
-      if (isXlsx) {
-        reader.readAsDataURL(file);
-      } else {
-        reader.readAsText(file);
-      }
+      if (isXlsx) reader.readAsArrayBuffer(file);
+      else reader.readAsText(file);
     } catch (error) {
-      setStatus({ type: 'error', message: 'An error occurred during upload.' });
+      setStatus({ type: 'error', message: 'Upload failed' });
       setIsUploading(false);
     }
   };
@@ -237,7 +264,6 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        {/* Data Explorer Section */}
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -306,7 +332,7 @@ export default function AdminDashboard() {
                   ) : (
                     <TableRow>
                       <TableCell colSpan={3} className="h-32 text-center text-slate-400 italic">
-                        No records found in the knowledge base.
+                        {user ? 'No records found in the knowledge base.' : 'Please sign in to view records.'}
                       </TableCell>
                     </TableRow>
                   )}

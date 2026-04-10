@@ -6,13 +6,17 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { loginAction } from '@/app/actions';
 import { ShieldCheck, LogIn, Sparkles } from 'lucide-react';
+import { useAuth, useFirestore } from '@/firebase';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
+  const auth = useAuth();
+  const db = useFirestore();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -20,23 +24,53 @@ export default function LoginPage() {
     setError(null);
 
     const formData = new FormData(e.currentTarget);
-    const result = await loginAction(formData);
+    const email = formData.get('email') as string;
+    const password = formData.get('password') as string;
 
-    if (result.success) {
-      if (result.role === 'admin') {
+    try {
+      // 1. Authenticate with Firebase
+      let userCredential;
+      try {
+        userCredential = await signInWithEmailAndPassword(auth, email, password);
+      } catch (authError: any) {
+        if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential') {
+          // For prototype: Auto-create user if they don't exist
+          userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        } else {
+          throw authError;
+        }
+      }
+
+      const user = userCredential.user;
+      const role = email === 'admin@gmail.com' ? 'admin' : 'user';
+
+      // 2. Ensure UserProfile exists in Firestore for DBAC rules
+      const profileRef = doc(db, 'userProfiles', user.uid);
+      const profileSnap = await getDoc(profileRef);
+
+      if (!profileSnap.exists()) {
+        await setDoc(profileRef, {
+          id: user.uid,
+          email: user.email,
+          role: role
+        });
+      }
+
+      // 3. Redirect based on role
+      if (role === 'admin') {
         router.push('/admin');
       } else {
         router.push('/chat');
       }
-    } else {
-      setError(result.message || 'Login failed');
+    } catch (err: any) {
+      console.error('Login Error:', err);
+      setError(err.message || 'Authentication failed');
       setLoading(false);
     }
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4 relative overflow-hidden bg-slate-50">
-      {/* Decorative background elements */}
       <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/10 rounded-full blur-3xl animate-pulse" />
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent/10 rounded-full blur-3xl animate-pulse" />
       
@@ -67,7 +101,7 @@ export default function LoginPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password" aria-label="Password field" className="text-sm font-semibold ml-1">Password</Label>
+              <Label htmlFor="password" intermediate-label="Password field" className="text-sm font-semibold ml-1">Password</Label>
               <Input 
                 id="password" 
                 name="password" 

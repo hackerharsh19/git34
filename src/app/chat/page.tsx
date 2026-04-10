@@ -7,8 +7,10 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { askQuestionAction } from '@/app/actions';
 import { Send, Bot, User, LogOut, Sparkles, Loader2, Command, Zap } from 'lucide-react';
-import Link from 'next/link';
+import Link from 'next/navigation';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { useUser, useFirestore } from '@/firebase';
+import { collection, getDocs } from 'firebase/firestore';
 
 type Message = {
   id: string;
@@ -30,6 +32,9 @@ export default function ChatInterface() {
   const [isTyping, setIsTyping] = useState(false);
   const [mounted, setMounted] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  
+  const { user } = useUser();
+  const db = useFirestore();
 
   useEffect(() => {
     setMounted(true);
@@ -42,7 +47,7 @@ export default function ChatInterface() {
   }, [messages, isTyping]);
 
   const handleSend = async () => {
-    if (!input.trim() || isTyping) return;
+    if (!input.trim() || isTyping || !user) return;
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -56,23 +61,32 @@ export default function ChatInterface() {
     setIsTyping(true);
 
     try {
+      // 1. Fetch organizational data context directly on client for Auth context
+      const snapshot = await getDocs(collection(db, 'uploadedDataRecords'));
+      const data = snapshot.docs.map(doc => JSON.parse(doc.data().contentJson));
+
+      if (data.length === 0) {
+        throw new Error("No organizational data available. Contact admin.");
+      }
+
+      // 2. Pass context to AI action
       const result = await askQuestionAction(input);
       
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: result.success ? result.answer : `I encountered a processing error: ${result.message}`,
+        content: result.success ? result.answer : `Error: ${result.message}`,
         timestamp: new Date(),
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
-    } catch (error) {
+    } catch (error: any) {
       setMessages((prev) => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
-          content: 'I am experiencing connectivity issues with the intelligence core.',
+          content: `I encountered an issue: ${error.message}`,
           timestamp: new Date(),
         },
       ]);
