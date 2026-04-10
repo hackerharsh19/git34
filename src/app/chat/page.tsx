@@ -28,7 +28,13 @@ export default function ChatInterface() {
   ]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Set mounted to true after initial hydration to prevent date mismatches
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -135,7 +141,7 @@ export default function ChatInterface() {
                     {message.content}
                   </div>
                   <span className="text-[10px] text-slate-400 font-bold uppercase mt-2 px-1 tracking-tighter">
-                    {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {mounted ? message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                   </span>
                 </div>
               </div>
