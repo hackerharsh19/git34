@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { askQuestionAction } from '@/app/actions';
 import { Send, Bot, User, LogOut, Sparkles, Loader2, Command, Zap } from 'lucide-react';
-import Link from 'next/navigation';
+import Link from 'next/link';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useUser, useFirestore } from '@/firebase';
 import { collection, getDocs } from 'firebase/firestore';
