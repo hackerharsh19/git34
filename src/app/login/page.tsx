@@ -33,7 +33,7 @@ export default function LoginPage() {
       try {
         userCredential = await signInWithEmailAndPassword(auth, email, password);
       } catch (authError: any) {
-        if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential') {
+        if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential' || authError.code === 'auth/invalid-email') {
           // For prototype: Auto-create user if they don't exist
           userCredential = await createUserWithEmailAndPassword(auth, email, password);
         } else {
@@ -138,7 +138,7 @@ export default function LoginPage() {
             <div className="text-center">
               <p className="text-[11px] text-muted-foreground leading-relaxed">
                 <span className="opacity-70">Demo access:</span><br/>
-                <span className="font-semibold text-primary/80">admin@gmail.com</span> / <span className="font-semibold text-primary/80">1234</span>
+                <span className="font-semibold text-primary/80">admin@gmail.com</span> / <span className="font-semibold text-primary/80">password123</span>
               </p>
             </div>
           </CardFooter>

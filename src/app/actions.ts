@@ -1,4 +1,3 @@
-
 'use server';
 
 import { redirect } from 'next/navigation';
@@ -25,9 +24,9 @@ export async function loginAction(formData: FormData) {
   const email = formData.get('email') as string;
   const password = formData.get('password') as string;
 
-  if (email === 'admin@gmail.com' && password === '1234') {
+  if (email === 'admin@gmail.com' && password === 'password123') {
     return { success: true, role: 'admin' };
-  } else if (email === 'user@gmail.com' && password === '1234') {
+  } else if (email === 'user@gmail.com' && password === 'password123') {
     return { success: true, role: 'user' };
   } else {
     return { success: false, message: 'Invalid credentials' };
