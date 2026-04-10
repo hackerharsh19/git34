@@ -1,16 +1,53 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { uploadDataAction } from '@/app/actions';
-import { Upload, FileJson, FileText, CheckCircle, AlertCircle, LayoutDashboard, LogOut, Database, Info, FileSpreadsheet } from 'lucide-react';
+import { 
+  Upload, 
+  LayoutDashboard, 
+  LogOut, 
+  Database, 
+  Info, 
+  FileSpreadsheet, 
+  FileJson, 
+  FileText, 
+  CheckCircle, 
+  AlertCircle, 
+  Table as TableIcon,
+  Search,
+  RefreshCw
+} from 'lucide-react';
 import Link from 'next/link';
+import { useCollection, useMemoFirebase, useFirestore } from '@/firebase';
+import { collection, query, orderBy, limit } from 'firebase/firestore';
+import { Input } from '@/components/ui/input';
 
 export default function AdminDashboard() {
   const [isUploading, setIsUploading] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error', message: string } | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  
+  const firestore = useFirestore();
+  
+  // Real-time subscription to the latest records
+  const recordsQuery = useMemoFirebase(() => 
+    query(collection(firestore, 'uploadedDataRecords'), orderBy('uploadedAt', 'desc'), limit(50)),
+    [firestore]
+  );
+  
+  const { data: records, isLoading: recordsLoading } = useCollection(recordsQuery);
+
+  const filteredRecords = useMemo(() => {
+    if (!records) return [];
+    return records.filter(r => {
+      const content = r.contentJson.toLowerCase();
+      return content.includes(searchTerm.toLowerCase());
+    });
+  }, [records, searchTerm]);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -29,7 +66,6 @@ export default function AdminDashboard() {
 
         if (isXlsx) {
           fileType = 'xlsx';
-          // Convert data URL to base64 string
           content = content.split(',')[1];
         } else {
           fileType = file.name.endsWith('.json') ? 'json' : 'csv';
@@ -40,7 +76,7 @@ export default function AdminDashboard() {
         if (result.success) {
           setStatus({ 
             type: 'success', 
-            message: `Successfully uploaded and processed ${result.count} records.` 
+            message: `Successfully indexed ${result.count} records.` 
           });
         } else {
           setStatus({ 
@@ -52,9 +88,9 @@ export default function AdminDashboard() {
       };
 
       if (isXlsx) {
-        reader.readAsDataURL(file); // Binary data as Base64 Data URL
+        reader.readAsDataURL(file);
       } else {
-        reader.readAsText(file); // Textual data
+        reader.readAsText(file);
       }
     } catch (error) {
       setStatus({ type: 'error', message: 'An error occurred during upload.' });
@@ -63,7 +99,7 @@ export default function AdminDashboard() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-slate-50/50">
       <header className="glass border-b border-slate-200/50 sticky top-0 z-50 px-6 h-16 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="bg-primary/10 p-2 rounded-xl">
@@ -86,7 +122,7 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl mx-auto w-full p-8 space-y-10">
+      <main className="flex-1 max-w-6xl mx-auto w-full p-8 space-y-12">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2">
             <div className="inline-flex items-center px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider">
@@ -95,19 +131,19 @@ export default function AdminDashboard() {
             <h2 className="text-4xl font-headline font-extrabold tracking-tight text-slate-900">Knowledge Ingestion</h2>
             <p className="text-slate-500 max-w-xl text-lg">Power your organizational AI by uploading curated datasets and records.</p>
           </div>
-          <div className="bg-white px-4 py-3 rounded-2xl border shadow-sm flex items-center gap-4">
-            <div className="bg-green-100 p-2 rounded-full">
+          <div className="bg-white px-5 py-4 rounded-2xl border shadow-sm flex items-center gap-4">
+            <div className="bg-green-100 p-2.5 rounded-full">
               <Database className="h-5 w-5 text-green-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground font-semibold">STORAGE STATUS</p>
-              <p className="text-sm font-bold text-slate-900">In-Memory Active</p>
+              <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">Storage Status</p>
+              <p className="text-sm font-bold text-slate-900">Cloud Firestore Active</p>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <Card className="lg:col-span-2 border-none shadow-2xl bg-white overflow-hidden group">
+          <Card className="lg:col-span-2 border-none shadow-xl bg-white overflow-hidden group">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center gap-2 text-2xl">
                 <Upload className="h-6 w-6 text-primary" />
@@ -166,15 +202,15 @@ export default function AdminDashboard() {
               <CardContent className="space-y-4">
                 <div className="flex gap-3">
                   <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center shrink-0 text-xs font-bold">1</div>
-                  <p className="text-sm text-slate-300">Prepare data in <b>JSON</b>, <b>CSV</b>, or <b>Excel (XLSX)</b> format.</p>
+                  <p className="text-sm text-slate-300">Prepare data in <b>JSON</b>, <b>CSV</b>, or <b>Excel</b> format.</p>
                 </div>
                 <div className="flex gap-3">
                   <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center shrink-0 text-xs font-bold">2</div>
-                  <p className="text-sm text-slate-300">Upload replaces all existing in-memory data records.</p>
+                  <p className="text-sm text-slate-300">Upload replaces all existing persistent records.</p>
                 </div>
                 <div className="flex gap-3">
                   <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center shrink-0 text-xs font-bold">3</div>
-                  <p className="text-sm text-slate-300">Switch to <b>Chat Preview</b> to verify AI comprehension.</p>
+                  <p className="text-sm text-slate-300">The AI uses the **Data Explorer** below as its source.</p>
                 </div>
               </CardContent>
             </Card>
@@ -183,7 +219,7 @@ export default function AdminDashboard() {
               <div className="p-4 rounded-2xl bg-white border shadow-sm flex items-center gap-4 transition-all hover:shadow-md">
                 <FileSpreadsheet className="h-8 w-8 text-green-600" />
                 <div>
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block">New Support</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Format Support</span>
                   <span className="text-sm font-bold text-slate-700">Excel Spreadsheets</span>
                 </div>
               </div>
@@ -199,6 +235,85 @@ export default function AdminDashboard() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Data Explorer Section */}
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-xl">
+                <TableIcon className="text-primary h-5 w-5" />
+              </div>
+              <h3 className="text-2xl font-headline font-bold text-slate-900 tracking-tight">Data Explorer</h3>
+            </div>
+            <div className="flex items-center gap-3 w-full max-w-sm">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <Input 
+                  placeholder="Filter indexed records..." 
+                  className="pl-10 h-10 rounded-xl bg-white"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
+              <Button variant="outline" size="icon" className="h-10 w-10 shrink-0 rounded-xl" onClick={() => window.location.reload()}>
+                <RefreshCw className={`h-4 w-4 ${recordsLoading ? 'animate-spin' : ''}`} />
+              </Button>
+            </div>
+          </div>
+
+          <Card className="border-none shadow-xl bg-white overflow-hidden">
+            <ScrollArea className="h-[400px]">
+              <Table>
+                <TableHeader className="bg-slate-50/80 sticky top-0 z-10">
+                  <TableRow>
+                    <TableHead className="w-[200px] font-bold uppercase text-[10px] tracking-widest text-slate-500">Record ID</TableHead>
+                    <TableHead className="font-bold uppercase text-[10px] tracking-widest text-slate-500">Indexed Content</TableHead>
+                    <TableHead className="w-[180px] font-bold uppercase text-[10px] tracking-widest text-slate-500 text-right">Uploaded At</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {recordsLoading ? (
+                    Array.from({ length: 3 }).map((_, i) => (
+                      <TableRow key={i}>
+                        <TableCell><div className="h-4 w-32 bg-slate-100 animate-pulse rounded" /></TableCell>
+                        <TableCell><div className="h-4 w-full bg-slate-100 animate-pulse rounded" /></TableCell>
+                        <TableCell><div className="h-4 w-24 bg-slate-100 animate-pulse rounded ml-auto" /></TableCell>
+                      </TableRow>
+                    ))
+                  ) : filteredRecords.length > 0 ? (
+                    filteredRecords.map((record) => {
+                      const content = JSON.parse(record.contentJson);
+                      return (
+                        <TableRow key={record.id} className="hover:bg-slate-50/50 transition-colors">
+                          <TableCell className="font-mono text-[10px] text-slate-400">{record.id}</TableCell>
+                          <TableCell className="max-w-md">
+                            <div className="flex flex-wrap gap-1.5">
+                              {Object.entries(content).map(([key, val]) => (
+                                <span key={key} className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-medium border border-slate-200">
+                                  <span className="opacity-50 mr-1">{key}:</span>
+                                  {String(val)}
+                                </span>
+                              ))}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right text-xs text-slate-500 font-medium">
+                            {new Date(record.uploadedAt).toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={3} className="h-32 text-center text-slate-400 italic">
+                        No records found in the knowledge base.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          </Card>
         </div>
       </main>
     </div>
