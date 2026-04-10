@@ -7,25 +7,6 @@ service cloud.firestore {
      * This ruleset enforces a strict user-ownership model supplemented by Database-Backed Access Control (DBAC) 
      * for administrative functions. It prioritizes path-based authorization to minimize cross-document 
      * lookups (get() calls) and ensure high performance.
-     *
-     * DATA STRUCTURE
-     * - /userProfiles/{userId}: Private user metadata and roles.
-     * - /uploadedDataRecords/{recordId}: Admin-managed organizational data records.
-     * - /users/{userId}/chatSessions/{sessionId}: User-owned conversation headers.
-     * - /users/{userId}/chatSessions/{sessionId}/messages/{messageId}: Individual messages within a session.
-     *
-     * KEY SECURITY DECISIONS
-     * - User Profiles: Access is restricted to the specific user matching the UID.
-     * - Organizational Data: Read access is granted to all authenticated users (for AI context), but write 
-     *   access is strictly limited to users with the 'admin' role.
-     * - Chat Data: Nested under the user's ID to provide clear, path-based ownership.
-     * - Prototyping Flexibility: Rules enforce "Who" (Authorization) and "Where" (Relational Integrity) 
-     *   but do not strictly validate the "What" (Data Schema/Types), allowing for rapid UI/UX iteration.
-     *
-     * DENORMALIZATION FOR AUTHORIZATION
-     * - 'userId' and 'uploadedById' fields are required on documents to allow for direct equality 
-     *   checks against the 'request.auth.uid' without needing parent-level lookups.
-     * - Roles are stored directly in 'userProfiles' to enable simple DBAC checks for administrative actions.
      */
 
     // --- Global Helper Functions ---
@@ -54,24 +35,17 @@ service cloud.firestore {
 
     /**
      * @description Rules for user profile documents containing roles and identification.
-     * @path /userProfiles/{userId}
-     * @allow (get) If request.auth.uid == userId.
-     * @deny (list) If request.auth.uid != userId.
-     * @principle Enforces strict ownership of profile data and role assignments.
      */
     match /userProfiles/{userId} {
       allow get, list: if isOwner(userId);
       allow create: if isOwner(userId) && request.resource.data.id == userId;
       allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
-      allow delete: if false; // Profiles are typically not deleted by users in this context.
+      allow delete: if false;
     }
 
     /**
-     * @description Rules for organizational data uploaded by admins for AI processing.
-     * @path /uploadedDataRecords/{recordId}
-     * @allow (list) If user is signed in.
-     * @deny (create) If user does not have 'admin' role.
-     * @principle Admin-only writes with global-read access for authenticated users.
+     * @description Rules for organizational data records.
+     * Denies all operations if not signed in. Admins have write access.
      */
     match /uploadedDataRecords/{recordId} {
       allow get, list: if isSignedIn();
@@ -82,10 +56,6 @@ service cloud.firestore {
 
     /**
      * @description Rules for chat sessions initiated and owned by a specific user.
-     * @path /users/{userId}/chatSessions/{sessionId}
-     * @allow (create) If path userId == request.auth.uid and data.userId matches.
-     * @deny (get) If path userId != request.auth.uid.
-     * @principle Path-based ownership ensures users can only access their own conversation history.
      */
     match /users/{userId}/chatSessions/{sessionId} {
       allow get, list: if isOwner(userId);
@@ -93,13 +63,6 @@ service cloud.firestore {
       allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
       allow delete: if isExistingOwner(userId);
 
-      /**
-       * @description Rules for individual messages within a chat session.
-       * @path /users/{userId}/chatSessions/{sessionId}/messages/{messageId}
-       * @allow (list) If user owns the parent chat session path.
-       * @deny (update) If user is not the owner of the session.
-       * @principle Inherits security posture from the parent session path.
-       */
       match /messages/{messageId} {
         allow get, list: if isOwner(userId);
         allow create: if isOwner(userId) && request.resource.data.sessionId == sessionId;

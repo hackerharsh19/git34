@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -21,7 +21,8 @@ import {
   RefreshCw
 } from 'lucide-react';
 import Link from 'next/link';
-import { useCollection, useMemoFirebase, useFirestore, useUser, errorEmitter, FirestorePermissionError } from '@/firebase';
+import { useRouter } from 'next/navigation';
+import { useCollection, useMemoFirebase, useFirestore, useUser } from '@/firebase';
 import { collection, query, orderBy, limit, writeBatch, getDocs, doc } from 'firebase/firestore';
 import { Input } from '@/components/ui/input';
 import * as XLSX from 'xlsx';
@@ -32,13 +33,22 @@ export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
   
   const firestore = useFirestore();
-  const { user } = useUser();
+  const { user, isUserLoading } = useUser();
+  const router = useRouter();
   
-  // Real-time subscription to the latest records, waiting for user auth
+  // Redirect if not logged in
+  useEffect(() => {
+    if (!isUserLoading && !user) {
+      router.push('/login');
+    }
+  }, [user, isUserLoading, router]);
+
+  // Real-time subscription to the latest records
+  // We explicitly wait for user authentication to resolve before starting the listener
   const recordsQuery = useMemoFirebase(() => {
-    if (!firestore || !user) return null;
+    if (!firestore || !user || isUserLoading) return null;
     return query(collection(firestore, 'uploadedDataRecords'), orderBy('uploadedAt', 'desc'), limit(50));
-  }, [firestore, user]);
+  }, [firestore, user, isUserLoading]);
   
   const { data: records, isLoading: recordsLoading } = useCollection(recordsQuery);
 
@@ -88,9 +98,9 @@ export default function AdminDashboard() {
             }
           }
 
-          if (!Array.isArray(parsedData)) throw new Error('Invalid format: Data must be an array');
+          if (!Array.isArray(parsedData)) throw new Error('Invalid format: Data must be an array of objects.');
 
-          // Write to Firestore directly from client for correct Auth context
+          // Write to Firestore directly from client to ensure correct Auth context
           const recordsCol = collection(firestore, 'uploadedDataRecords');
           const existingDocs = await getDocs(recordsCol);
           
@@ -108,10 +118,10 @@ export default function AdminDashboard() {
           });
 
           await batch.commit();
-          setStatus({ type: 'success', message: `Indexed ${parsedData.length} records.` });
+          setStatus({ type: 'success', message: `Successfully indexed ${parsedData.length} records in the knowledge base.` });
         } catch (err: any) {
           console.error(err);
-          setStatus({ type: 'error', message: err.message || 'Processing failed' });
+          setStatus({ type: 'error', message: err.message || 'Processing failed. Ensure your file matches the supported formats.' });
         } finally {
           setIsUploading(false);
         }
@@ -120,10 +130,18 @@ export default function AdminDashboard() {
       if (isXlsx) reader.readAsArrayBuffer(file);
       else reader.readAsText(file);
     } catch (error) {
-      setStatus({ type: 'error', message: 'Upload failed' });
+      setStatus({ type: 'error', message: 'Upload failed. Please check your internet connection and try again.' });
       setIsUploading(false);
     }
   };
+
+  if (isUserLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <Database className="h-8 w-8 text-primary animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50/50">

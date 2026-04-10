@@ -6,8 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { askQuestionAction } from '@/app/actions';
-import { Send, Bot, User, LogOut, Sparkles, Loader2, Command, Zap } from 'lucide-react';
+import { Send, Bot, User, LogOut, Sparkles, Command, Zap } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useUser, useFirestore } from '@/firebase';
 import { collection, getDocs } from 'firebase/firestore';
@@ -33,12 +34,20 @@ export default function ChatInterface() {
   const [mounted, setMounted] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   
-  const { user } = useUser();
+  const { user, isUserLoading } = useUser();
   const db = useFirestore();
+  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Redirect if not logged in
+  useEffect(() => {
+    if (!isUserLoading && !user) {
+      router.push('/login');
+    }
+  }, [user, isUserLoading, router]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -62,15 +71,17 @@ export default function ChatInterface() {
 
     try {
       // 1. Fetch organizational data context directly on client for Auth context
+      // This ensures the request is sent with the user's Firebase Auth token.
       const snapshot = await getDocs(collection(db, 'uploadedDataRecords'));
-      const data = snapshot.docs.map(doc => JSON.parse(doc.data().contentJson));
+      const organizationalData = snapshot.docs.map(doc => JSON.parse(doc.data().contentJson));
 
-      if (data.length === 0) {
-        throw new Error("No organizational data available. Contact admin.");
+      if (organizationalData.length === 0) {
+        throw new Error("No organizational data available in the knowledge base. Please contact an administrator.");
       }
 
       // 2. Pass context to AI action
-      const result = await askQuestionAction(input);
+      // We pass the data to the server action instead of fetching it on the server.
+      const result = await askQuestionAction(input, organizationalData);
       
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
@@ -86,7 +97,7 @@ export default function ChatInterface() {
         {
           id: (Date.now() + 1).toString(),
           role: 'assistant',
-          content: `I encountered an issue: ${error.message}`,
+          content: `I encountered an issue accessing the knowledge base: ${error.message}`,
           timestamp: new Date(),
         },
       ]);
@@ -94,6 +105,14 @@ export default function ChatInterface() {
       setIsTyping(false);
     }
   };
+
+  if (isUserLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <Sparkles className="h-8 w-8 text-primary animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-screen bg-slate-50 relative">
