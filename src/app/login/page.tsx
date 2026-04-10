@@ -42,14 +42,17 @@ export default function LoginPage() {
     try {
       let userCredential;
       try {
+        // Attempt to sign in
         userCredential = await signInWithEmailAndPassword(auth, email, password);
       } catch (authError: any) {
+        // If user doesn't exist, attempt to create a new account (Prototype "Auto-provisioning" behavior)
         if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential') {
           try {
             userCredential = await createUserWithEmailAndPassword(auth, email, password);
           } catch (createError: any) {
+            // Handle specific registration errors
             if (createError.code === 'auth/email-already-in-use') {
-              throw new Error('Authentication failed: The password you entered is incorrect for this registered account.');
+              throw new Error('This account already exists. Please check your password or use a different email.');
             }
             throw createError;
           }
@@ -61,6 +64,7 @@ export default function LoginPage() {
       const user = userCredential.user;
       const role = email === 'admin@gmail.com' ? 'admin' : 'user';
 
+      // Ensure a profile exists in Firestore
       const profileRef = doc(db, 'userProfiles', user.uid);
       const profileSnap = await getDoc(profileRef);
 
@@ -72,6 +76,7 @@ export default function LoginPage() {
         });
       }
 
+      // Navigate based on role
       if (role === 'admin') {
         router.push('/admin');
       } else {
@@ -81,10 +86,13 @@ export default function LoginPage() {
       console.error('Login Error:', err);
       let message = 'Authentication failed. Please try again.';
       
-      if (err.message.includes('incorrect for this registered account')) {
-        message = 'Invalid password for this existing account. Try another email or the correct password.';
+      // Map Firebase errors to user-friendly messages
+      if (err.message.includes('already exists')) {
+        message = err.message;
       } else if (err.code === 'auth/invalid-email') {
         message = 'Please enter a valid email address.';
+      } else if (err.code === 'auth/wrong-password') {
+        message = 'Incorrect password. Please try again.';
       } else {
         message = err.message || message;
       }
@@ -200,7 +208,7 @@ export default function LoginPage() {
               Identity Management
             </p>
             <p className="text-[11px] text-slate-500 italic">
-              New accounts are automatically provisioned upon initial entry for prototype users.
+              New accounts are automatically provisioned. Use the demo buttons for quick access.
             </p>
           </div>
         </CardFooter>
