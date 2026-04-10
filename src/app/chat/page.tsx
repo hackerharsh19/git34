@@ -31,7 +31,6 @@ export default function ChatInterface() {
   const [mounted, setMounted] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Set mounted to true after initial hydration to prevent date mismatches
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -84,11 +83,9 @@ export default function ChatInterface() {
 
   return (
     <div className="flex flex-col h-screen bg-slate-50 relative">
-      {/* Dynamic Background */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] -z-10" />
       <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accent/5 rounded-full blur-[120px] -z-10" />
 
-      {/* Modern Header */}
       <header className="glass h-16 shrink-0 flex items-center justify-between px-8 z-50 sticky top-0">
         <div className="flex items-center gap-4">
           <div className="bg-primary shadow-lg shadow-primary/20 p-2 rounded-xl">
@@ -98,10 +95,6 @@ export default function ChatInterface() {
             <h1 className="font-headline font-bold text-xl text-slate-900 tracking-tight leading-none">
               Org<span className="text-primary">Intelligence</span>
             </h1>
-            <div className="flex items-center gap-1.5 mt-1">
-              <div className="h-1.5 w-1.5 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Core Active</span>
-            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -117,7 +110,6 @@ export default function ChatInterface() {
         </div>
       </header>
 
-      {/* Chat Conversation */}
       <main className="flex-1 max-w-4xl w-full mx-auto flex flex-col min-h-0 pt-4 px-4 pb-2">
         <ScrollArea className="flex-1" viewportRef={scrollRef}>
           <div className="flex flex-col gap-8 py-8 px-2">
@@ -169,7 +161,6 @@ export default function ChatInterface() {
           </div>
         </ScrollArea>
 
-        {/* Floating Input Dock */}
         <div className="shrink-0 pb-8 pt-2">
           <div className="max-w-3xl mx-auto">
             <Card className="shadow-2xl rounded-[2rem] border border-slate-200/50 bg-white/80 backdrop-blur-xl p-2 transition-all focus-within:ring-4 focus-within:ring-primary/10">
