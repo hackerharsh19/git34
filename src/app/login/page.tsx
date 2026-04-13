@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, Mail, Info } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, User } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 
 const PREDEFINED_ACCOUNTS: Record<string, string> = {
@@ -40,35 +40,40 @@ export default function LoginPage() {
     }
 
     try {
-      let user;
+      let user: User | null = null;
+      
       try {
         // 1. Attempt standard sign-in
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         user = userCredential.user;
       } catch (signInErr: any) {
-        // 2. If sign-in fails and it's a predefined account, attempt to seed it.
-        // auth/invalid-credential is returned by Firebase for both "user not found" and "wrong password"
+        // 2. If sign-in fails, check if it's a predefined account we can "seed"
         if (PREDEFINED_ACCOUNTS[email]) {
-          try {
-            const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
-            user = signUpCredential.user;
-            
-            // Immediately initialize the profile document for the new account
-            await setDoc(doc(db, 'userProfiles', user.uid), {
-              id: user.uid,
-              email: user.email,
-              role: PREDEFINED_ACCOUNTS[email]
-            });
-          } catch (signUpErr: any) {
-            // If creation fails with email-already-in-use, it confirms the initial 
-            // failure was due to an incorrect password for an existing account.
-            if (signUpErr.code === 'auth/email-already-in-use') {
-              throw new Error('Invalid email or password.');
+          // If the error code is user-not-found or similar, try to create it
+          if (signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential') {
+            try {
+              const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
+              user = signUpCredential.user;
+              
+              // Seed the profile document
+              await setDoc(doc(db, 'userProfiles', user.uid), {
+                id: user.uid,
+                email: user.email,
+                role: PREDEFINED_ACCOUNTS[email]
+              });
+            } catch (signUpErr: any) {
+              // If creation fails because it exists, then the original signIn failed because of WRONG PASSWORD
+              if (signUpErr.code === 'auth/email-already-in-use') {
+                setError('Invalid email or password.');
+                setLoading(false);
+                return;
+              }
+              throw signUpErr;
             }
-            throw signUpErr;
+          } else {
+            throw signInErr;
           }
         } else {
-          // For non-predefined accounts, just report the error
           throw signInErr;
         }
       }
@@ -78,8 +83,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety: If the user is authenticated but the profile document is missing 
-        // (e.g. database was cleared), recreate the profile if it's a predefined account.
+        // Safety: Recreate profile if missing
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -101,13 +105,7 @@ export default function LoginPage() {
       console.error('Auth Error:', err);
       let message = 'Authentication failed. Please check your credentials.';
       
-      const isInvalid = 
-        err.message === 'Invalid email or password.' || 
-        err.code === 'auth/invalid-credential' || 
-        err.code === 'auth/wrong-password' || 
-        err.code === 'auth/user-not-found';
-
-      if (isInvalid) {
+      if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
         message = 'Invalid email or password.';
       } else if (err.code === 'auth/too-many-requests') {
         message = 'Too many failed attempts. Please try again later.';
@@ -136,7 +134,7 @@ export default function LoginPage() {
               Org<span className="text-primary">Intelligence</span>
             </CardTitle>
             <CardDescription className="text-base text-slate-500">
-              Sign in to access your dashboard
+              Sign in with your organizational account
             </CardDescription>
           </CardHeader>
 
@@ -204,7 +202,7 @@ export default function LoginPage() {
 
           <CardFooter className="flex flex-col gap-4 px-8 pb-10">
             <p className="text-xs text-center text-slate-400">
-              Access is restricted to authorized organizational accounts.
+              Access restricted to authorized accounts.
             </p>
           </CardFooter>
         </Card>
@@ -218,8 +216,8 @@ export default function LoginPage() {
               </div>
               <div className="space-y-4 flex-1">
                 <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Predefined Credentials</h4>
-                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore different user roles. The system will initialize them on your first successful login.</p>
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Predefined Credits</h4>
+                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore the platform. Accounts are initialized on first login.</p>
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
