@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, Mail, Info } from 'lucide-react';
+import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, Mail } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, User } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
@@ -33,6 +33,7 @@ export default function LoginPage() {
     const email = credentials.email.toLowerCase();
     const { password } = credentials;
 
+    // Minimum password length for security
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       setLoading(false);
@@ -47,33 +48,31 @@ export default function LoginPage() {
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         user = userCredential.user;
       } catch (signInErr: any) {
-        // 2. If sign-in fails, check if it's a predefined account we can "seed"
+        // 2. Transparent Seeding: If sign-in fails, check if it's a predefined account we can initialize
+        // Firebase returns 'auth/invalid-credential' for both wrong password and user not found
         if (PREDEFINED_ACCOUNTS[email]) {
-          // If the error code is user-not-found or similar, try to create it
-          if (signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential') {
-            try {
-              const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
-              user = signUpCredential.user;
-              
-              // Seed the profile document
-              await setDoc(doc(db, 'userProfiles', user.uid), {
-                id: user.uid,
-                email: user.email,
-                role: PREDEFINED_ACCOUNTS[email]
-              });
-            } catch (signUpErr: any) {
-              // If creation fails because it exists, then the original signIn failed because of WRONG PASSWORD
-              if (signUpErr.code === 'auth/email-already-in-use') {
-                setError('Invalid email or password.');
-                setLoading(false);
-                return;
-              }
-              throw signUpErr;
+          try {
+            // Attempt to create the account if it doesn't exist
+            const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
+            user = signUpCredential.user;
+            
+            // Seed the profile document with the correct role
+            await setDoc(doc(db, 'userProfiles', user.uid), {
+              id: user.uid,
+              email: user.email,
+              role: PREDEFINED_ACCOUNTS[email]
+            });
+          } catch (signUpErr: any) {
+            // If creation fails because it exists, then the original signIn failed because the password was wrong.
+            if (signUpErr.code === 'auth/email-already-in-use') {
+              setError('Invalid email or password.');
+              setLoading(false);
+              return;
             }
-          } else {
-            throw signInErr;
+            throw signUpErr;
           }
         } else {
+          // Not a predefined account and sign-in failed
           throw signInErr;
         }
       }
@@ -83,7 +82,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety: Recreate profile if missing
+        // Safety check: Recreate profile if missing for predefined users
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -134,7 +133,7 @@ export default function LoginPage() {
               Org<span className="text-primary">Intelligence</span>
             </CardTitle>
             <CardDescription className="text-base text-slate-500">
-              Sign in with your organizational account
+              Sign in to your organizational account
             </CardDescription>
           </CardHeader>
 
@@ -147,7 +146,7 @@ export default function LoginPage() {
                     id="email" 
                     name="email" 
                     type="email" 
-                    placeholder="admin@gmail.com" 
+                    placeholder="e.g. admin@gmail.com" 
                     required 
                     value={credentials.email}
                     onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
@@ -202,43 +201,9 @@ export default function LoginPage() {
 
           <CardFooter className="flex flex-col gap-4 px-8 pb-10">
             <p className="text-xs text-center text-slate-400">
-              Access restricted to authorized accounts.
+              Access is restricted to authorized organizational personnel.
             </p>
           </CardFooter>
-        </Card>
-
-        <Card className="glass border-none shadow-lg overflow-hidden relative group">
-          <div className="absolute top-0 left-0 w-1 h-full bg-primary" />
-          <CardContent className="p-5">
-            <div className="flex items-start gap-3">
-              <div className="bg-primary/10 p-2 rounded-lg mt-0.5">
-                <Info className="h-4 w-4 text-primary" />
-              </div>
-              <div className="space-y-4 flex-1">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Predefined Credits</h4>
-                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore the platform. Accounts are initialized on first login.</p>
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <p className="text-[10px] font-bold text-primary uppercase tracking-tighter">Admin Role</p>
-                    <div className="space-y-1">
-                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100 p-1.5 rounded border border-slate-200">admin@gmail.com</p>
-                      <p className="text-[11px] font-mono text-slate-400 px-1.5">password123</p>
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">User Role</p>
-                    <div className="space-y-1">
-                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100 p-1.5 rounded border border-slate-200">user@gmail.com</p>
-                      <p className="text-[11px] font-mono text-slate-400 px-1.5">password123</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </CardContent>
         </Card>
       </div>
     </main>
