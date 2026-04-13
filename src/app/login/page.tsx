@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, UserCheck } from 'lucide-react';
+import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, UserPlus, Mail } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
@@ -14,14 +14,15 @@ import { doc, setDoc, getDoc } from 'firebase/firestore';
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [credentials, setCredentials] = useState({ email: '', password: '' });
+  
   const router = useRouter();
   const auth = useAuth();
   const db = useFirestore();
 
-  const handleDemoFill = (role: 'admin' | 'user') => {
-    const email = role === 'admin' ? 'admin@gmail.com' : 'user@gmail.com';
-    setCredentials({ email, password: 'password123' });
+  const toggleMode = () => {
+    setMode(prev => prev === 'login' ? 'signup' : 'login');
     setError(null);
   };
 
@@ -30,71 +31,57 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const email = credentials.email;
-    const password = credentials.password;
+    const { email, password } = credentials;
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.');
       setLoading(false);
       return;
     }
 
     try {
       let userCredential;
-      try {
-        // Attempt to sign in
-        userCredential = await signInWithEmailAndPassword(auth, email, password);
-      } catch (authError: any) {
-        // If user doesn't exist, attempt to create a new account (Prototype "Auto-provisioning" behavior)
-        if (authError.code === 'auth/user-not-found' || authError.code === 'auth/invalid-credential') {
-          try {
-            userCredential = await createUserWithEmailAndPassword(auth, email, password);
-          } catch (createError: any) {
-            // Handle specific registration errors
-            if (createError.code === 'auth/email-already-in-use') {
-              throw new Error('This account already exists. Please check your password or use a different email.');
-            }
-            throw createError;
-          }
-        } else {
-          throw authError;
-        }
-      }
+      
+      if (mode === 'signup') {
+        userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        const user = userCredential.user;
+        
+        // Default role for new signups is 'user'
+        // Only specific emails (like admin@gmail.com) get admin status for this prototype
+        const role = email.toLowerCase() === 'admin@gmail.com' ? 'admin' : 'user';
 
-      const user = userCredential.user;
-      const role = email === 'admin@gmail.com' ? 'admin' : 'user';
-
-      // Ensure a profile exists in Firestore
-      const profileRef = doc(db, 'userProfiles', user.uid);
-      const profileSnap = await getDoc(profileRef);
-
-      if (!profileSnap.exists()) {
-        await setDoc(profileRef, {
+        await setDoc(doc(db, 'userProfiles', user.uid), {
           id: user.uid,
           email: user.email,
           role: role
         });
+      } else {
+        userCredential = await signInWithEmailAndPassword(auth, email, password);
       }
 
-      // Navigate based on role
+      const user = userCredential.user;
+      
+      // Fetch profile to determine where to redirect
+      const profileSnap = await getDoc(doc(db, 'userProfiles', user.uid));
+      const role = profileSnap.exists() ? profileSnap.data().role : 'user';
+
       if (role === 'admin') {
         router.push('/admin');
       } else {
         router.push('/chat');
       }
     } catch (err: any) {
-      console.error('Login Error:', err);
-      let message = 'Authentication failed. Please try again.';
+      console.error('Auth Error:', err);
+      let message = 'Authentication failed. Please check your credentials.';
       
-      // Map Firebase errors to user-friendly messages
-      if (err.message.includes('already exists')) {
-        message = err.message;
+      if (err.code === 'auth/email-already-in-use') {
+        message = 'This email is already registered. Try signing in instead.';
+      } else if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+        message = 'Invalid email or password.';
+      } else if (err.code === 'auth/weak-password') {
+        message = 'The password is too weak.';
       } else if (err.code === 'auth/invalid-email') {
         message = 'Please enter a valid email address.';
-      } else if (err.code === 'auth/wrong-password') {
-        message = 'Incorrect password. Please try again.';
-      } else {
-        message = err.message || message;
       }
       
       setError(message);
@@ -109,7 +96,7 @@ export default function LoginPage() {
       
       <Card className="w-full max-w-md glass border-none relative z-10 overflow-hidden shadow-2xl">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary via-accent to-primary" />
-        <CardHeader className="text-center pt-10 pb-4">
+        <CardHeader className="text-center pt-10 pb-6">
           <div className="flex justify-center mb-6">
             <div className="bg-primary p-4 rounded-2xl shadow-lg shadow-primary/20 transform -rotate-6">
               <ShieldCheck className="h-8 w-8 text-white" />
@@ -118,44 +105,28 @@ export default function LoginPage() {
           <CardTitle className="text-3xl font-headline font-bold tracking-tight mb-2">
             Org<span className="text-primary">Intelligence</span>
           </CardTitle>
-          <CardDescription className="text-base text-slate-500">Secure entry for Organizational AI</CardDescription>
+          <CardDescription className="text-base text-slate-500">
+            {mode === 'login' ? 'Sign in to access the platform' : 'Create an account to get started'}
+          </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6 px-8">
-          <div className="grid grid-cols-2 gap-3 pb-2">
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="rounded-xl border-slate-200 bg-white/50 hover:bg-primary/5 hover:border-primary/50 text-xs font-bold transition-all h-auto py-3 px-2 flex flex-col gap-1"
-              onClick={() => handleDemoFill('admin')}
-            >
-              <ShieldCheck className="h-4 w-4 text-primary" />
-              Demo Admin
-            </Button>
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="rounded-xl border-slate-200 bg-white/50 hover:bg-primary/5 hover:border-primary/50 text-xs font-bold transition-all h-auto py-3 px-2 flex flex-col gap-1"
-              onClick={() => handleDemoFill('user')}
-            >
-              <UserCheck className="h-4 w-4 text-primary" />
-              Demo User
-            </Button>
-          </div>
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email" className="text-sm font-semibold ml-1 text-slate-700">Email Address</Label>
-              <Input 
-                id="email" 
-                name="email" 
-                type="email" 
-                placeholder="admin@gmail.com" 
-                required 
-                value={credentials.email}
-                onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
-                className="h-12 bg-white/50 border-slate-200 focus:ring-primary/20 focus:border-primary rounded-xl"
-              />
+              <div className="relative">
+                <Input 
+                  id="email" 
+                  name="email" 
+                  type="email" 
+                  placeholder="name@organization.com" 
+                  required 
+                  value={credentials.email}
+                  onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
+                  className="h-12 bg-white/50 border-slate-200 focus:ring-primary/20 focus:border-primary rounded-xl pl-10"
+                />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="password" className="text-sm font-semibold ml-1 text-slate-700">Password</Label>
@@ -164,7 +135,7 @@ export default function LoginPage() {
                   id="password" 
                   name="password" 
                   type="password" 
-                  placeholder="••••••••" 
+                  placeholder="At least 8 characters" 
                   required 
                   value={credentials.password}
                   onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
@@ -189,12 +160,12 @@ export default function LoginPage() {
               {loading ? (
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 animate-spin" />
-                  <span>Authorizing...</span>
+                  <span>Processing...</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <LogIn className="h-5 w-5" />
-                  <span>Access Platform</span>
+                  {mode === 'login' ? <LogIn className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
+                  <span>{mode === 'login' ? 'Sign In' : 'Sign Up'}</span>
                 </div>
               )}
             </Button>
@@ -204,11 +175,19 @@ export default function LoginPage() {
         <CardFooter className="flex flex-col gap-4 px-8 pb-10">
           <div className="w-full border-t border-slate-100 my-2" />
           <div className="text-center">
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">
-              Identity Management
-            </p>
-            <p className="text-[11px] text-slate-500 italic">
-              New accounts are automatically provisioned. Use the demo buttons for quick access.
+            <button 
+              type="button"
+              onClick={toggleMode}
+              className="text-sm font-medium text-slate-600 hover:text-primary transition-colors"
+            >
+              {mode === 'login' 
+                ? "Don't have an account? Create one" 
+                : "Already have an account? Sign in"}
+            </button>
+          </div>
+          <div className="text-center mt-2">
+            <p className="text-[11px] text-slate-400 font-medium italic">
+              Use admin@gmail.com for administrative access.
             </p>
           </div>
         </CardFooter>
