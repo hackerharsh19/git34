@@ -33,9 +33,8 @@ export default function LoginPage() {
     const email = credentials.email.toLowerCase().trim();
     const { password } = credentials;
 
-    // Minimum password length check per Firebase requirement
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.');
       setLoading(false);
       return;
     }
@@ -49,8 +48,9 @@ export default function LoginPage() {
         user = userCredential.user;
       } catch (signInErr: any) {
         // 2. Transparent Seeding for predefined accounts
-        // If sign-in fails, and it's one of the predefined accounts, attempt to auto-create it.
-        if (PREDEFINED_ACCOUNTS[email]) {
+        // Only attempt to create the account if the sign-in failed because the user doesn't exist.
+        // Firebase v11 often returns 'auth/invalid-credential' for both wrong password and user not found.
+        if (PREDEFINED_ACCOUNTS[email] && (signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential')) {
           try {
             const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
             user = signUpCredential.user;
@@ -62,19 +62,16 @@ export default function LoginPage() {
               role: PREDEFINED_ACCOUNTS[email]
             });
           } catch (signUpErr: any) {
-            // If the account already exists, the original signIn failed because the password was wrong.
+            // If creation fails because it exists, the original signIn failed because the password was wrong.
             if (signUpErr.code === 'auth/email-already-in-use') {
-              setError('Incorrect password for this registered account. Please use the password you originally set.');
+              setError('Invalid email or password.');
               setLoading(false);
               return;
             }
-            // Other signup errors (e.g., network)
-            setError(signUpErr.message || 'An unexpected error occurred during account verification.');
-            setLoading(false);
-            return;
+            throw signUpErr;
           }
         } else {
-          // Standard accounts that don't exist and aren't predefined
+          // Standard login failure
           setError('Invalid email or password.');
           setLoading(false);
           return;
@@ -86,7 +83,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety check: Recreate profile if missing for predefined users (rare edge case)
+        // Safety check: Ensure profile exists for predefined roles
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -106,17 +103,7 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       console.error('Auth Error:', err);
-      let message = 'Authentication failed. Please check your credentials.';
-      
-      if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
-        message = 'Invalid email or password.';
-      } else if (err.code === 'auth/too-many-requests') {
-        message = 'Too many failed attempts. Please try again later.';
-      } else {
-        message = err.message || message;
-      }
-      
-      setError(message);
+      setError('Invalid email or password.');
       setLoading(false);
     }
   }
