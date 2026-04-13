@@ -64,7 +64,7 @@ export default function LoginPage() {
           } catch (signUpErr: any) {
             // If the account already exists, the original signIn failed because the password was wrong.
             if (signUpErr.code === 'auth/email-already-in-use') {
-              setError('The password you entered is incorrect for this registered account.');
+              setError('Invalid email or password.');
               setLoading(false);
               return;
             }
