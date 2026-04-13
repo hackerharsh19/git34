@@ -82,7 +82,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety check: Ensure profile exists for predefined roles
+        // Safety check: Ensure profile exists and role is correct for predefined accounts
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -90,6 +90,13 @@ export default function LoginPage() {
             role: PREDEFINED_ACCOUNTS[email].role
           });
           profileSnap = await getDoc(profileRef);
+        } else if (profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
+          // Ensure the role in DB matches our predefined map for this session
+          const actualRole = profileSnap.data().role;
+          if (actualRole !== PREDEFINED_ACCOUNTS[email].role) {
+            await setDoc(profileRef, { role: PREDEFINED_ACCOUNTS[email].role }, { merge: true });
+            profileSnap = await getDoc(profileRef);
+          }
         }
 
         const role = profileSnap.exists() ? profileSnap.data().role : 'user';
