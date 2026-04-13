@@ -33,7 +33,7 @@ export default function LoginPage() {
     const email = credentials.email.toLowerCase();
     const { password } = credentials;
 
-    // Minimum password length for security
+    // Minimum password length check
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       setLoading(false);
@@ -48,32 +48,36 @@ export default function LoginPage() {
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         user = userCredential.user;
       } catch (signInErr: any) {
-        // 2. Transparent Seeding: If sign-in fails, check if it's a predefined account we can initialize
-        // Firebase returns 'auth/invalid-credential' for both wrong password and user not found
+        // 2. Transparent Seeding for predefined accounts
+        // If the email is a predefined one, try to create it if sign-in fails
         if (PREDEFINED_ACCOUNTS[email]) {
           try {
-            // Attempt to create the account if it doesn't exist
             const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
             user = signUpCredential.user;
             
-            // Seed the profile document with the correct role
+            // Initialize the UserProfile document in Firestore
             await setDoc(doc(db, 'userProfiles', user.uid), {
               id: user.uid,
               email: user.email,
               role: PREDEFINED_ACCOUNTS[email]
             });
           } catch (signUpErr: any) {
-            // If creation fails because it exists, then the original signIn failed because the password was wrong.
+            // If the account already exists, the original signIn failed because the password was wrong.
             if (signUpErr.code === 'auth/email-already-in-use') {
-              setError('Invalid email or password.');
+              setError('The password you entered is incorrect for this registered account.');
               setLoading(false);
               return;
             }
-            throw signUpErr;
+            // For other errors, set the error state directly instead of throwing
+            setError(signUpErr.message || 'An unexpected error occurred during account verification.');
+            setLoading(false);
+            return;
           }
         } else {
-          // Not a predefined account and sign-in failed
-          throw signInErr;
+          // Standard accounts that don't exist
+          setError('Invalid email or password.');
+          setLoading(false);
+          return;
         }
       }
 
@@ -82,7 +86,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety check: Recreate profile if missing for predefined users
+        // Safety check: Recreate profile if missing for predefined users who somehow have an auth account but no DB record
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -108,6 +112,8 @@ export default function LoginPage() {
         message = 'Invalid email or password.';
       } else if (err.code === 'auth/too-many-requests') {
         message = 'Too many failed attempts. Please try again later.';
+      } else {
+        message = err.message || message;
       }
       
       setError(message);
@@ -133,7 +139,7 @@ export default function LoginPage() {
               Org<span className="text-primary">Intelligence</span>
             </CardTitle>
             <CardDescription className="text-base text-slate-500">
-              Sign in to your organizational account
+              Sign in with your organizational credentials
             </CardDescription>
           </CardHeader>
 
@@ -201,7 +207,7 @@ export default function LoginPage() {
 
           <CardFooter className="flex flex-col gap-4 px-8 pb-10">
             <p className="text-xs text-center text-slate-400">
-              Access is restricted to authorized organizational personnel.
+              Access restricted to authorized personnel.
             </p>
           </CardFooter>
         </Card>
