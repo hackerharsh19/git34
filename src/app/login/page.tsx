@@ -6,33 +6,34 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, UserPlus, Mail, Info } from 'lucide-react';
+import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, Mail, Info } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 
+const PREDEFINED_ACCOUNTS: Record<string, string> = {
+  'admin@gmail.com': 'admin',
+  'user@gmail.com': 'user'
+};
+
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [credentials, setCredentials] = useState({ email: '', password: '' });
   
   const router = useRouter();
   const auth = useAuth();
   const db = useFirestore();
 
-  const toggleMode = () => {
-    setMode(prev => prev === 'login' ? 'signup' : 'login');
-    setError(null);
-  };
-
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    const { email, password } = credentials;
+    const email = credentials.email.toLowerCase();
+    const { password } = credentials;
 
+    // Password validation: minimum 8 characters as requested
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       setLoading(false);
@@ -40,28 +41,30 @@ export default function LoginPage() {
     }
 
     try {
-      let userCredential;
-      
-      if (mode === 'signup') {
-        userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        const user = userCredential.user;
-        
-        // Default role for new signups is 'user'
-        // Only specific emails (like admin@gmail.com) get admin status for this prototype
-        const role = email.toLowerCase() === 'admin@gmail.com' ? 'admin' : 'user';
-
-        await setDoc(doc(db, 'userProfiles', user.uid), {
-          id: user.uid,
-          email: user.email,
-          role: role
-        });
-      } else {
-        userCredential = await signInWithEmailAndPassword(auth, email, password);
+      let user;
+      try {
+        // 1. Attempt standard sign-in
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        user = userCredential.user;
+      } catch (signInErr: any) {
+        // 2. If user not found and it's a predefined account, transparently seed it
+        if ((signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential') && PREDEFINED_ACCOUNTS[email]) {
+          const role = PREDEFINED_ACCOUNTS[email];
+          const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
+          user = signUpCredential.user;
+          
+          // Initialize profile for the predefined account
+          await setDoc(doc(db, 'userProfiles', user.uid), {
+            id: user.uid,
+            email: user.email,
+            role: role
+          });
+        } else {
+          throw signInErr;
+        }
       }
 
-      const user = userCredential.user;
-      
-      // Fetch profile to determine where to redirect
+      // 3. Check profile and redirect
       const profileSnap = await getDoc(doc(db, 'userProfiles', user.uid));
       const role = profileSnap.exists() ? profileSnap.data().role : 'user';
 
@@ -74,14 +77,10 @@ export default function LoginPage() {
       console.error('Auth Error:', err);
       let message = 'Authentication failed. Please check your credentials.';
       
-      if (err.code === 'auth/email-already-in-use') {
-        message = 'This email is already registered. Try signing in instead.';
-      } else if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+      if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
         message = 'Invalid email or password.';
-      } else if (err.code === 'auth/weak-password') {
-        message = 'The password is too weak.';
-      } else if (err.code === 'auth/invalid-email') {
-        message = 'Please enter a valid email address.';
+      } else if (err.code === 'auth/too-many-requests') {
+        message = 'Too many failed attempts. Please try again later.';
       }
       
       setError(message);
@@ -91,15 +90,15 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4 relative overflow-hidden bg-slate-50">
-      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/10 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent/10 rounded-full blur-3xl animate-pulse" />
+      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/10 rounded-full blur-3xl" />
+      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent/10 rounded-full blur-3xl" />
       
-      <div className="w-full max-w-md space-y-4">
+      <div className="w-full max-w-md space-y-6">
         <Card className="glass border-none relative z-10 overflow-hidden shadow-2xl">
           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary via-accent to-primary" />
           <CardHeader className="text-center pt-10 pb-6">
             <div className="flex justify-center mb-6">
-              <div className="bg-primary p-4 rounded-2xl shadow-lg shadow-primary/20 transform -rotate-6">
+              <div className="bg-primary p-4 rounded-2xl shadow-lg shadow-primary/20 transform -rotate-3">
                 <ShieldCheck className="h-8 w-8 text-white" />
               </div>
             </div>
@@ -107,7 +106,7 @@ export default function LoginPage() {
               Org<span className="text-primary">Intelligence</span>
             </CardTitle>
             <CardDescription className="text-base text-slate-500">
-              {mode === 'login' ? 'Sign in to access the platform' : 'Create an account to get started'}
+              Sign in with your predefined credentials
             </CardDescription>
           </CardHeader>
 
@@ -120,7 +119,7 @@ export default function LoginPage() {
                     id="email" 
                     name="email" 
                     type="email" 
-                    placeholder="name@organization.com" 
+                    placeholder="admin@gmail.com" 
                     required 
                     value={credentials.email}
                     onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
@@ -136,7 +135,7 @@ export default function LoginPage() {
                     id="password" 
                     name="password" 
                     type="password" 
-                    placeholder="At least 8 characters" 
+                    placeholder="Min. 8 characters" 
                     required 
                     value={credentials.password}
                     onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
@@ -161,12 +160,12 @@ export default function LoginPage() {
                 {loading ? (
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-5 w-5 animate-spin" />
-                    <span>Processing...</span>
+                    <span>Signing in...</span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
-                    {mode === 'login' ? <LogIn className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
-                    <span>{mode === 'login' ? 'Sign In' : 'Sign Up'}</span>
+                    <LogIn className="h-5 w-5" />
+                    <span>Sign In</span>
                   </div>
                 )}
               </Button>
@@ -174,48 +173,39 @@ export default function LoginPage() {
           </CardContent>
 
           <CardFooter className="flex flex-col gap-4 px-8 pb-10">
-            <div className="w-full border-t border-slate-100 my-2" />
-            <div className="text-center">
-              <button 
-                type="button"
-                onClick={toggleMode}
-                className="text-sm font-medium text-slate-600 hover:text-primary transition-colors"
-              >
-                {mode === 'login' 
-                  ? "Don't have an account? Create one" 
-                  : "Already have an account? Sign in"}
-              </button>
-            </div>
+            <p className="text-xs text-center text-slate-400">
+              Access is restricted to authorized organizational accounts.
+            </p>
           </CardFooter>
         </Card>
 
         {/* Credentials Info Card */}
         <Card className="glass border-none shadow-lg overflow-hidden relative group">
           <div className="absolute top-0 left-0 w-1 h-full bg-primary" />
-          <CardContent className="p-4">
+          <CardContent className="p-5">
             <div className="flex items-start gap-3">
               <div className="bg-primary/10 p-2 rounded-lg mt-0.5">
                 <Info className="h-4 w-4 text-primary" />
               </div>
-              <div className="space-y-3 flex-1">
+              <div className="space-y-4 flex-1">
                 <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Demo Credentials</h4>
-                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore role-based features. Note: You must <b>Sign Up</b> first if these accounts haven't been created in your project yet.</p>
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Predefined Credentials</h4>
+                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore the platform. If the accounts don't exist yet, the system will automatically seed them on your first attempt.</p>
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold text-primary uppercase tracking-tighter">Admin Access</p>
-                    <div className="space-y-0.5">
-                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100/50 p-1 rounded border border-slate-200/50">admin@gmail.com</p>
-                      <p className="text-[11px] font-mono text-slate-400 p-1">password123</p>
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold text-primary uppercase tracking-tighter">Admin Role</p>
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100 p-1.5 rounded border border-slate-200">admin@gmail.com</p>
+                      <p className="text-[11px] font-mono text-slate-400 px-1.5">password123</p>
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">User Access</p>
-                    <div className="space-y-0.5">
-                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100/50 p-1 rounded border border-slate-200/50">user@gmail.com</p>
-                      <p className="text-[11px] font-mono text-slate-400 p-1">password123</p>
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">User Role</p>
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-mono text-slate-700 bg-slate-100 p-1.5 rounded border border-slate-200">user@gmail.com</p>
+                      <p className="text-[11px] font-mono text-slate-400 px-1.5">password123</p>
                     </div>
                   </div>
                 </div>
