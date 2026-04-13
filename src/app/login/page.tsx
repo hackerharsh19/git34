@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ShieldCheck, LogIn, Sparkles, AlertCircle, Key, Mail, Info } from 'lucide-react';
 import { useAuth, useFirestore } from '@/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 
 const PREDEFINED_ACCOUNTS: Record<string, string> = {
@@ -33,7 +33,6 @@ export default function LoginPage() {
     const email = credentials.email.toLowerCase();
     const { password } = credentials;
 
-    // Password validation: minimum 8 characters as requested
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       setLoading(false);
@@ -48,35 +47,48 @@ export default function LoginPage() {
         user = userCredential.user;
       } catch (signInErr: any) {
         // 2. If sign-in fails and it's a predefined account, attempt to seed it.
-        // auth/invalid-credential is ambiguous (could be wrong password or no user).
+        // auth/invalid-credential is returned by Firebase for both "user not found" and "wrong password"
         if (PREDEFINED_ACCOUNTS[email]) {
           try {
             const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
             user = signUpCredential.user;
             
-            // Initialize profile for the predefined account
+            // Immediately initialize the profile document for the new account
             await setDoc(doc(db, 'userProfiles', user.uid), {
               id: user.uid,
               email: user.email,
               role: PREDEFINED_ACCOUNTS[email]
             });
           } catch (signUpErr: any) {
-            // If creation fails with email-already-in-use, it means the initial 
-            // signInWithEmailAndPassword failed because the password was wrong.
+            // If creation fails with email-already-in-use, it confirms the initial 
+            // failure was due to an incorrect password for an existing account.
             if (signUpErr.code === 'auth/email-already-in-use') {
               throw new Error('Invalid email or password.');
             }
             throw signUpErr;
           }
         } else {
-          // If not a predefined account, just throw the original error
+          // For non-predefined accounts, just report the error
           throw signInErr;
         }
       }
 
-      // 3. Check profile and redirect
+      // 3. Post-Auth Role Verification and Redirection
       if (user) {
-        const profileSnap = await getDoc(doc(db, 'userProfiles', user.uid));
+        const profileRef = doc(db, 'userProfiles', user.uid);
+        let profileSnap = await getDoc(profileRef);
+
+        // Safety: If the user is authenticated but the profile document is missing 
+        // (e.g. database was cleared), recreate the profile if it's a predefined account.
+        if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
+          await setDoc(profileRef, {
+            id: user.uid,
+            email: user.email,
+            role: PREDEFINED_ACCOUNTS[email]
+          });
+          profileSnap = await getDoc(profileRef);
+        }
+
         const role = profileSnap.exists() ? profileSnap.data().role : 'user';
 
         if (role === 'admin') {
@@ -89,13 +101,16 @@ export default function LoginPage() {
       console.error('Auth Error:', err);
       let message = 'Authentication failed. Please check your credentials.';
       
-      if (err.message === 'Invalid email or password.' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+      const isInvalid = 
+        err.message === 'Invalid email or password.' || 
+        err.code === 'auth/invalid-credential' || 
+        err.code === 'auth/wrong-password' || 
+        err.code === 'auth/user-not-found';
+
+      if (isInvalid) {
         message = 'Invalid email or password.';
       } else if (err.code === 'auth/too-many-requests') {
         message = 'Too many failed attempts. Please try again later.';
-      } else if (err.code === 'auth/email-already-in-use') {
-        // This is a safety catch, though our inner try/catch should handle it
-        message = 'Invalid email or password.';
       }
       
       setError(message);
@@ -121,7 +136,7 @@ export default function LoginPage() {
               Org<span className="text-primary">Intelligence</span>
             </CardTitle>
             <CardDescription className="text-base text-slate-500">
-              Sign in with your predefined credentials
+              Sign in to access your dashboard
             </CardDescription>
           </CardHeader>
 
@@ -175,7 +190,7 @@ export default function LoginPage() {
                 {loading ? (
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-5 w-5 animate-spin" />
-                    <span>Signing in...</span>
+                    <span>Verifying...</span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -194,7 +209,6 @@ export default function LoginPage() {
           </CardFooter>
         </Card>
 
-        {/* Credentials Info Card */}
         <Card className="glass border-none shadow-lg overflow-hidden relative group">
           <div className="absolute top-0 left-0 w-1 h-full bg-primary" />
           <CardContent className="p-5">
@@ -205,7 +219,7 @@ export default function LoginPage() {
               <div className="space-y-4 flex-1">
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-1">Predefined Credentials</h4>
-                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore the platform. If the accounts don't exist yet, the system will automatically seed them on your first attempt.</p>
+                  <p className="text-[11px] text-slate-500 leading-tight">Use these accounts to explore different user roles. The system will initialize them on your first successful login.</p>
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
