@@ -47,40 +47,55 @@ export default function LoginPage() {
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         user = userCredential.user;
       } catch (signInErr: any) {
-        // 2. If user not found and it's a predefined account, transparently seed it
-        if ((signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential') && PREDEFINED_ACCOUNTS[email]) {
-          const role = PREDEFINED_ACCOUNTS[email];
-          const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
-          user = signUpCredential.user;
-          
-          // Initialize profile for the predefined account
-          await setDoc(doc(db, 'userProfiles', user.uid), {
-            id: user.uid,
-            email: user.email,
-            role: role
-          });
+        // 2. If sign-in fails and it's a predefined account, attempt to seed it.
+        // auth/invalid-credential is ambiguous (could be wrong password or no user).
+        if (PREDEFINED_ACCOUNTS[email]) {
+          try {
+            const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
+            user = signUpCredential.user;
+            
+            // Initialize profile for the predefined account
+            await setDoc(doc(db, 'userProfiles', user.uid), {
+              id: user.uid,
+              email: user.email,
+              role: PREDEFINED_ACCOUNTS[email]
+            });
+          } catch (signUpErr: any) {
+            // If creation fails with email-already-in-use, it means the initial 
+            // signInWithEmailAndPassword failed because the password was wrong.
+            if (signUpErr.code === 'auth/email-already-in-use') {
+              throw new Error('Invalid email or password.');
+            }
+            throw signUpErr;
+          }
         } else {
+          // If not a predefined account, just throw the original error
           throw signInErr;
         }
       }
 
       // 3. Check profile and redirect
-      const profileSnap = await getDoc(doc(db, 'userProfiles', user.uid));
-      const role = profileSnap.exists() ? profileSnap.data().role : 'user';
+      if (user) {
+        const profileSnap = await getDoc(doc(db, 'userProfiles', user.uid));
+        const role = profileSnap.exists() ? profileSnap.data().role : 'user';
 
-      if (role === 'admin') {
-        router.push('/admin');
-      } else {
-        router.push('/chat');
+        if (role === 'admin') {
+          router.push('/admin');
+        } else {
+          router.push('/chat');
+        }
       }
     } catch (err: any) {
       console.error('Auth Error:', err);
       let message = 'Authentication failed. Please check your credentials.';
       
-      if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+      if (err.message === 'Invalid email or password.' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
         message = 'Invalid email or password.';
       } else if (err.code === 'auth/too-many-requests') {
         message = 'Too many failed attempts. Please try again later.';
+      } else if (err.code === 'auth/email-already-in-use') {
+        // This is a safety catch, though our inner try/catch should handle it
+        message = 'Invalid email or password.';
       }
       
       setError(message);
