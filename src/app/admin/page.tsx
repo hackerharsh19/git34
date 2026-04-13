@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCollection, useMemoFirebase, useFirestore, useUser } from '@/firebase';
+import { useCollection, useMemoFirebase, useFirestore, useUser, useDoc } from '@/firebase';
 import { collection, query, orderBy, limit, writeBatch, getDocs, doc } from 'firebase/firestore';
 import { Input } from '@/components/ui/input';
 import * as XLSX from 'xlsx';
@@ -35,20 +35,30 @@ export default function AdminDashboard() {
   const firestore = useFirestore();
   const { user, isUserLoading } = useUser();
   const router = useRouter();
+
+  // Fetch the user's profile to verify their role
+  const profileRef = useMemoFirebase(() => {
+    if (!firestore || !user?.uid) return null;
+    return doc(firestore, 'userProfiles', user.uid);
+  }, [firestore, user?.uid]);
   
-  // Redirect if not logged in
+  const { data: profile, isLoading: isProfileLoading } = useDoc(profileRef);
+  
+  // Redirect logic: check both auth status and role
   useEffect(() => {
     if (!isUserLoading && !user) {
       router.push('/login');
+    } else if (!isUserLoading && !isProfileLoading && profile && profile.role !== 'admin') {
+      // If logged in but not an admin, send to chat
+      router.push('/chat');
     }
-  }, [user, isUserLoading, router]);
+  }, [user, isUserLoading, profile, isProfileLoading, router]);
 
   // Real-time subscription to the latest records
-  // We explicitly wait for user authentication to resolve before starting the listener
   const recordsQuery = useMemoFirebase(() => {
-    if (!firestore || !user || isUserLoading) return null;
+    if (!firestore || !user || isUserLoading || (profile && profile.role !== 'admin')) return null;
     return query(collection(firestore, 'uploadedDataRecords'), orderBy('uploadedAt', 'desc'), limit(50));
-  }, [firestore, user, isUserLoading]);
+  }, [firestore, user, isUserLoading, profile]);
   
   const { data: records, isLoading: recordsLoading } = useCollection(recordsQuery);
 
@@ -100,7 +110,6 @@ export default function AdminDashboard() {
 
           if (!Array.isArray(parsedData)) throw new Error('Invalid format: Data must be an array of objects.');
 
-          // Write to Firestore directly from client to ensure correct Auth context
           const recordsCol = collection(firestore, 'uploadedDataRecords');
           const existingDocs = await getDocs(recordsCol);
           
@@ -135,7 +144,7 @@ export default function AdminDashboard() {
     }
   };
 
-  if (isUserLoading) {
+  if (isUserLoading || isProfileLoading || (profile && profile.role !== 'admin')) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <Database className="h-8 w-8 text-primary animate-pulse" />
@@ -158,12 +167,10 @@ export default function AdminDashboard() {
           <Link href="/chat">
             <Button variant="ghost" className="text-sm font-medium">Chat Preview</Button>
           </Link>
-          <Link href="/login">
-            <Button variant="outline" size="sm" className="rounded-full px-4 border-slate-200 hover:bg-slate-50">
-              <LogOut className="mr-2 h-4 w-4" />
-              Sign Out
-            </Button>
-          </Link>
+          <Button variant="outline" size="sm" className="rounded-full px-4 border-slate-200 hover:bg-slate-50" onClick={() => router.push('/login')}>
+            <LogOut className="mr-2 h-4 w-4" />
+            Sign Out
+          </Button>
         </div>
       </header>
 
