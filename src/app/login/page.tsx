@@ -30,12 +30,12 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const email = credentials.email.toLowerCase();
+    const email = credentials.email.toLowerCase().trim();
     const { password } = credentials;
 
-    // Minimum password length check
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    // Minimum password length check per Firebase requirement
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters long.');
       setLoading(false);
       return;
     }
@@ -49,7 +49,7 @@ export default function LoginPage() {
         user = userCredential.user;
       } catch (signInErr: any) {
         // 2. Transparent Seeding for predefined accounts
-        // If the email is a predefined one, try to create it if sign-in fails
+        // If sign-in fails, and it's one of the predefined accounts, attempt to auto-create it.
         if (PREDEFINED_ACCOUNTS[email]) {
           try {
             const signUpCredential = await createUserWithEmailAndPassword(auth, email, password);
@@ -64,17 +64,17 @@ export default function LoginPage() {
           } catch (signUpErr: any) {
             // If the account already exists, the original signIn failed because the password was wrong.
             if (signUpErr.code === 'auth/email-already-in-use') {
-              setError('Invalid email or password.');
+              setError('Incorrect password for this registered account. Please use the password you originally set.');
               setLoading(false);
               return;
             }
-            // For other errors, set the error state directly instead of throwing
+            // Other signup errors (e.g., network)
             setError(signUpErr.message || 'An unexpected error occurred during account verification.');
             setLoading(false);
             return;
           }
         } else {
-          // Standard accounts that don't exist
+          // Standard accounts that don't exist and aren't predefined
           setError('Invalid email or password.');
           setLoading(false);
           return;
@@ -86,7 +86,7 @@ export default function LoginPage() {
         const profileRef = doc(db, 'userProfiles', user.uid);
         let profileSnap = await getDoc(profileRef);
 
-        // Safety check: Recreate profile if missing for predefined users who somehow have an auth account but no DB record
+        // Safety check: Recreate profile if missing for predefined users (rare edge case)
         if (!profileSnap.exists() && PREDEFINED_ACCOUNTS[email]) {
           await setDoc(profileRef, {
             id: user.uid,
@@ -152,7 +152,7 @@ export default function LoginPage() {
                     id="email" 
                     name="email" 
                     type="email" 
-                    placeholder="e.g. admin@gmail.com" 
+                    placeholder="admin@gmail.com" 
                     required 
                     value={credentials.email}
                     onChange={(e) => setCredentials({ ...credentials, email: e.target.value })}
@@ -168,7 +168,7 @@ export default function LoginPage() {
                     id="password" 
                     name="password" 
                     type="password" 
-                    placeholder="Min. 8 characters" 
+                    placeholder="Enter password" 
                     required 
                     value={credentials.password}
                     onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
@@ -206,8 +206,8 @@ export default function LoginPage() {
           </CardContent>
 
           <CardFooter className="flex flex-col gap-4 px-8 pb-10">
-            <p className="text-xs text-center text-slate-400">
-              Access restricted to authorized personnel.
+            <p className="text-xs text-center text-slate-400 italic">
+              Access restricted to authorized personnel. Please use your assigned credentials.
             </p>
           </CardFooter>
         </Card>
