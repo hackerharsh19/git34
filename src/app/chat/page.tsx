@@ -131,9 +131,6 @@ export default function ChatInterface() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/admin">
-            <Button variant="ghost" size="sm" className="font-semibold text-slate-600">Admin</Button>
-          </Link>
           <Link href="/login">
             <Button variant="outline" size="sm" className="rounded-full px-4 border-slate-200">
               <LogOut className="mr-2 h-4 w-4" />
